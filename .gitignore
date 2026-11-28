@@ -9,4 +9,4 @@ coverage/
 
 # Local Git line-ending configuration
 /.gitattributes
-/.tests
+/tests
