@@ -127,7 +127,7 @@ void add_item(int client_index,
     }
 
     if (!is_room_owner(client->user_index, room_index)) {
-        send_message(client->socket_fd, "ERROR Not room owner\n");
+        send_message(client->socket_fd, ADD_ITEM_OWNER_ERROR);
         return;
     }
 

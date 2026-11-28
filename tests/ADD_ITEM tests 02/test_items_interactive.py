@@ -45,7 +45,9 @@ class InteractiveAddItemTests(ServerTestCase):
     def test_05_not_room_owner_leaves_prompt_mode(self):
         other = self.make_user("other")
         self.assertEqual(other.cmd("ADD_ITEM"), "Room ID:")
-        self.assertEqual(other.cmd(str(self.room_id)), "ERROR Not room owner")
+        self.assertEqual(other.cmd(str(self.room_id)),
+                         "ERROR Not room owner. Please use CREATE_ROOM "
+                         "to create your own room before adding items.")
         self.assertEqual(other.cmd("PING"), "OK PONG")
         self.assertEqual(self.item_lines(self.owner, self.room_id), [])
 

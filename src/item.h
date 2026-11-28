@@ -3,6 +3,8 @@
 
 #include "common.h"
 
+#define ADD_ITEM_OWNER_ERROR "ERROR Not room owner. Please use CREATE_ROOM to create your own room before adding items.\n"
+
 int find_item_by_id(int item_id);
 const char *item_status_name(ItemStatus status);
 int count_room_items(int room_id);

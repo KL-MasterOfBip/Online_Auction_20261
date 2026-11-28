@@ -209,7 +209,7 @@ static void handle_item_input(int client_index, const char *input) {
         }
         if (!is_room_owner(client->user_index, room_index)) {
             client->input_state = INPUT_COMMAND;
-            send_message(socket_fd, "ERROR Not room owner\n");
+            send_message(socket_fd, ADD_ITEM_OWNER_ERROR);
             return;
         }
         if (count_room_items(room_id) >= MAX_ITEMS_PER_ROOM) {

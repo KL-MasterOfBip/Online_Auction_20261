@@ -47,14 +47,16 @@ class AddItemTests(ServerTestCase):
     def test_07_add_item_not_room_owner(self):
         other = self.make_user("other")
         self.assertEqual(other.cmd("ADD_ITEM %d Laptop 1000 2000" % self.room_id),
-                         "ERROR Not room owner")
+                         "ERROR Not room owner. Please use CREATE_ROOM "
+                         "to create your own room before adding items.")
         self.assertEqual(self.item_lines(self.owner, self.room_id), [])
 
     def test_08_member_who_is_not_owner_cannot_add(self):
         other = self.make_user("other")
         self.assertEqual(other.cmd("JOIN_ROOM %d" % self.room_id), "OK JOINED_ROOM RoomA")
         self.assertEqual(other.cmd("ADD_ITEM %d Laptop 1000 2000" % self.room_id),
-                         "ERROR Not room owner")
+                         "ERROR Not room owner. Please use CREATE_ROOM "
+                         "to create your own room before adding items.")
 
     def test_09_owner_does_not_need_to_join_room(self):
         self.assertEqual(self.owner.cmd("ADD_ITEM %d Laptop 1000 2000" % self.room_id),
@@ -64,7 +66,8 @@ class AddItemTests(ServerTestCase):
         other = self.make_user("other")
         other_room = self.make_room(other, "RoomB")
         self.assertEqual(other.cmd("ADD_ITEM %d Laptop 1000 2000" % self.room_id),
-                         "ERROR Not room owner")
+                         "ERROR Not room owner. Please use CREATE_ROOM "
+                         "to create your own room before adding items.")
         self.assertEqual(other.cmd("ADD_ITEM %d Laptop 1000 2000" % other_room),
                          "OK ITEM_ADDED ID: 1")
 
