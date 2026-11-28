@@ -108,7 +108,7 @@ python3 -m unittest discover -s tests -p "test_items_*.py"
 | `JOIN_ROOM` / `JOIN_ROOM <room_id>` | Tham gia phòng | `OK JOINED_ROOM <ten_phong>` |
 | `LEAVE_ROOM` | Rời phòng hiện tại | `OK LEFT_ROOM` |
 | `ADD_ITEM` | Thêm vật phẩm vào phòng đấu giá | Theo phản hồi của server |
-| `LIST_ITEMS` | Liệt kê vật phẩm | Danh sách vật phẩm theo phản hồi của server |
+| `LIST_ITEMS` / `LIST_ITEMS <room_id>` | Liệt kê vật phẩm trong phòng hiện tại hoặc phòng được chỉ định | Danh sách vật phẩm theo phản hồi của server |
 | `QUIT` | Kết thúc phiên làm việc | `OK Goodbye` |
 
 ### Các phản hồi lỗi
@@ -478,15 +478,15 @@ Chạy kiểm thử đặt giá: `python3 tests/test_bids.py` (Python chuẩn, G
 ## Mua ngay — mục 12
 
 Sau khi đăng nhập và tham gia phòng, nhập `BUY_NOW <item_id>`. Dùng
-`LIST_ITEMS <room_id>` để xem ID và giá `BUYNOW` trước khi mua. Ví dụ:
+`LIST_ITEMS` để xem ID và giá `BUYNOW` trong phòng trước khi mua. Ví dụ:
 
 ```text
 BUY_NOW 1
 OK BUY_NOW 1 PRICE 500000
 ```
 
-Với vật phẩm đang đấu giá, `BID <item_id> <price>` bằng đúng giá `BUYNOW`
-cũng chốt mua ngay, kể cả khi phần chênh lệch dưới 10.000 đồng.
+Với vật phẩm đang đấu giá, `BID <item_id> <price>` từ mức `BUYNOW` trở lên
+sẽ chốt mua ngay ở đúng giá `BUYNOW`, kể cả khi mức tăng dưới 10.000 đồng.
 
 Server dùng giá `BUYNOW` đã niêm yết cho vật phẩm. Thành viên khác trong phòng
 nhận `EVENT ITEM_SOLD 1 buyer bought it now for 500000 VND.` Chủ phòng không thể
@@ -519,8 +519,9 @@ chuyển lượt. `ADD_ITEM` hỏi tên và hai mức giá, hoặc có thể nh�
 `ADD_ITEM <name> <start_price> <buy_now_price>`. `NEXT_ITEM` chuyển lượt trong
 phòng hiện tại. Hai lệnh sẽ yêu cầu `JOIN_ROOM` nếu bạn chưa vào phòng.
 
-`ADD_ITEM` đưa vật phẩm vào kho ở trạng thái `PENDING`. Dùng `LIST_ITEMS <room_id>`
-để xem ID. Ví dụ `START_AUCTION 5 2 4` mở lượt cho vật phẩm 5, rồi
+`ADD_ITEM` đưa vật phẩm vào kho ở trạng thái `PENDING`. Dùng `LIST_ITEMS` để xem
+ID vật phẩm trong phòng hiện tại. Dạng `LIST_ITEMS <room_id>` vẫn dùng được
+để xem một phòng cụ thể sau khi đăng nhập. Ví dụ `START_AUCTION 5 2 4` mở lượt cho vật phẩm 5, rồi
 `NEXT_ITEM` chuyển đến 2 và 4 theo thứ tự đã chọn. Các ID phải khác nhau, thuộc
 cùng phòng của người bán và đang `PENDING`.
 

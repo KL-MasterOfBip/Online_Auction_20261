@@ -459,6 +459,12 @@ void handle_command(int client_index, char *command) {
         }
         add_item(client_index, room_id, tokens[1], start_price, buy_now_price);
     }
+    else if (strcmp(tokens[0], "LIST_ITEMS") == 0 && count == 1) {
+        if (!require_joined_room(client_index)) {
+            return;
+        }
+        list_items(client_index, clients[client_index].current_room_id);
+    }
     else if (strcmp(tokens[0], "LIST_ITEMS") == 0 && count == 2) {
         if (!require_login(client_index)) {
             return;

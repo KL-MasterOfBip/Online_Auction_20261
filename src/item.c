@@ -635,8 +635,8 @@ void place_bid(int client_index, int item_id, long long price) {
         return;
     }
 
-    /* Dung gia mua ngay thi chot luon, khong ap dung buoc gia BID. */
-    if (price == item->buy_now_price) {
+    /* Dat toi gia mua ngay thi chot theo gia niem yet. */
+    if (price >= item->buy_now_price) {
         complete_buy_now(client_index, item);
         return;
     }
