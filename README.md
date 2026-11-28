@@ -469,7 +469,7 @@ ERROR Bid must be at least 120000
   người đặt giá, nhận các thông báo này.
 - Giá hợp lệ mới đặt lại bộ đếm kể cả sau lần gọi thứ nhất hoặc thứ hai.
   Vật phẩm đã chốt kết quả sẽ từ chối giá mới và chờ chủ phòng dùng
-  `NEXT_ITEM <room_id>`. Vật phẩm chưa có giá đặt vẫn có thể chuyển thủ công.
+  `NEXT_ITEM`. Vật phẩm chưa có giá đặt vẫn có thể chuyển thủ công.
 - `LIST_ITEMS` vẫn có định dạng cũ (giá khởi điểm và giá mua ngay), chưa hiển thị giá hiện tại.
 
 Chạy kiểm thử đặt giá: `python3 tests/test_bids.py` (Python chuẩn, GCC, TCP localhost).
@@ -492,7 +492,7 @@ Server dùng giá `BUYNOW` đã niêm yết cho vật phẩm. Thành viên khác
 nhận `EVENT ITEM_SOLD 1 buyer bought it now for 500000 VND.` Chủ phòng không thể
 mua vật phẩm của mình. Thành viên có thể mua vật phẩm đang chờ hoặc đang đấu giá.
 Mua một vật phẩm đang chờ không ảnh hưởng phiên của vật phẩm khác. Nếu mua vật
-phẩm đang đấu giá, server dừng bộ đếm và chờ chủ phòng dùng `NEXT_ITEM <room_id>`.
+phẩm đang đấu giá, server dừng bộ đếm và chờ chủ phòng dùng `NEXT_ITEM`.
 
 
 ## Dừng phiên đấu giá
@@ -514,9 +514,14 @@ nguyên kết quả.
 
 ## Chọn vật phẩm cho phiên đấu giá
 
+Chủ phòng dùng `JOIN_ROOM <room_id>` để vào phòng trước khi thêm vật phẩm hoặc
+chuyển lượt. `ADD_ITEM` hỏi tên và hai mức giá, hoặc có thể nhập thẳng
+`ADD_ITEM <name> <start_price> <buy_now_price>`. `NEXT_ITEM` chuyển lượt trong
+phòng hiện tại. Hai lệnh sẽ yêu cầu `JOIN_ROOM` nếu bạn chưa vào phòng.
+
 `ADD_ITEM` đưa vật phẩm vào kho ở trạng thái `PENDING`. Dùng `LIST_ITEMS <room_id>`
 để xem ID. Ví dụ `START_AUCTION 5 2 4` mở lượt cho vật phẩm 5, rồi
-`NEXT_ITEM <room_id>` chuyển đến 2 và 4 theo thứ tự đã chọn. Các ID phải khác nhau, thuộc
+`NEXT_ITEM` chuyển đến 2 và 4 theo thứ tự đã chọn. Các ID phải khác nhau, thuộc
 cùng phòng của người bán và đang `PENDING`.
 
 Gõ `START_AUCTION` để nhập danh sách ID ở dòng tiếp theo. Có thể nhập `f` để

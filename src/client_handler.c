@@ -144,6 +144,18 @@ static int require_login(int client_index) {
     return 1;
 }
 
+static int require_joined_room(int client_index) {
+    if (!require_login(client_index)) {
+        return 0;
+    }
+    Client *client = &clients[client_index];
+    if (client->current_room_id < 0) {
+        send_message(client->socket_fd, "ERROR Not in a room. Please use JOIN_ROOM first.\n");
+        return 0;
+    }
+    return 1;
+}
+
 static int parse_item_id(const char *input) {
     return parse_room_id(input);
 }
@@ -194,35 +206,7 @@ static void handle_item_input(int client_index, const char *input) {
         return;
     }
 
-    if (client->input_state == ADD_ITEM_ROOM_ID) {
-        int room_id = parse_room_id(input);
-        if (room_id < 0) {
-            send_message(socket_fd, "ERROR Invalid room ID\n");
-            send_message(socket_fd, "Room ID:\n");
-            return;
-        }
-        int room_index = find_room_by_id(room_id);
-        if (room_index < 0) {
-            send_message(socket_fd, "ERROR Room not found\n");
-            send_message(socket_fd, "Room ID:\n");
-            return;
-        }
-        if (!is_room_owner(client->user_index, room_index)) {
-            client->input_state = INPUT_COMMAND;
-            send_message(socket_fd, ADD_ITEM_OWNER_ERROR);
-            return;
-        }
-        if (count_room_items(room_id) >= MAX_ITEMS_PER_ROOM) {
-            client->input_state = INPUT_COMMAND;
-            send_message(socket_fd,
-                         "ERROR Item limit reached (maximum 20 items per room)\n");
-            return;
-        }
-        client->pending_room_id = room_id;
-        client->input_state = ADD_ITEM_NAME;
-        send_message(socket_fd, "Item name:\n");
-    }
-    else if (client->input_state == ADD_ITEM_NAME) {
+    if (client->input_state == ADD_ITEM_NAME) {
         if (!valid_auth_input(input, ITEM_NAME_SIZE)) {
             send_message(socket_fd, "ERROR Item name must be 1-49 characters without whitespace\n");
             send_message(socket_fd, "Item name:\n");
@@ -258,10 +242,9 @@ static void handle_item_input(int client_index, const char *input) {
             return;
         }
         client->input_state = INPUT_COMMAND;
-        add_item(client_index, client->pending_room_id,
+        add_item(client_index, client->current_room_id,
                  client->pending_item_name, client->pending_start_price,
                  buy_now_price);
-        client->pending_room_id = 0;
         memset(client->pending_item_name, 0, sizeof(client->pending_item_name));
         client->pending_start_price = 0;
     }
@@ -324,8 +307,7 @@ void handle_command(int client_index, char *command) {
         handle_room_input(client_index, command);
         return;
     }
-    if (clients[client_index].input_state == ADD_ITEM_ROOM_ID ||
-        clients[client_index].input_state == ADD_ITEM_NAME ||
+    if (clients[client_index].input_state == ADD_ITEM_NAME ||
         clients[client_index].input_state == ADD_ITEM_START_PRICE ||
         clients[client_index].input_state == ADD_ITEM_BUY_NOW_PRICE) {
         handle_item_input(client_index, command);
@@ -441,33 +423,41 @@ void handle_command(int client_index, char *command) {
     else if (strcmp(tokens[0], "LEAVE_ROOM") == 0 && count == 1) {
         leave_room(client_index);
     }
-    else if (strcmp(tokens[0], "ADD_ITEM") == 0 && count == 1) {
-        if (!require_login(client_index)) {
+    else if (strcmp(tokens[0], "ADD_ITEM") == 0 && (count == 1 || count == 4)) {
+        if (!require_joined_room(client_index)) {
             return;
         }
-        clients[client_index].input_state = ADD_ITEM_ROOM_ID;
-        send_message(socket_fd, "Room ID:\n");
-    }
-    else if (strcmp(tokens[0], "ADD_ITEM") == 0 && count == 5) {
-        if (!require_login(client_index)) {
+        Client *client = &clients[client_index];
+        int room_id = client->current_room_id;
+        int room_index = find_room_by_id(room_id);
+        if (room_index < 0) {
+            send_message(socket_fd, "ERROR Room not found\n");
             return;
         }
-        int room_id = parse_room_id(tokens[1]);
-        if (room_id < 0) {
-            send_message(socket_fd, "ERROR Invalid room ID\n");
+        if (!is_room_owner(client->user_index, room_index)) {
+            send_message(socket_fd, ADD_ITEM_OWNER_ERROR);
             return;
         }
-        if (strlen(tokens[2]) >= ITEM_NAME_SIZE) {
+        if (count == 1) {
+            if (count_room_items(room_id) >= MAX_ITEMS_PER_ROOM) {
+                send_message(socket_fd, "ERROR Item limit reached (maximum 20 items per room)\n");
+                return;
+            }
+            client->input_state = ADD_ITEM_NAME;
+            send_message(socket_fd, "Item name:\n");
+            return;
+        }
+        if (strlen(tokens[1]) >= ITEM_NAME_SIZE) {
             send_message(socket_fd, "ERROR Item name is too long\n");
             return;
         }
-        long long start_price = parse_price(tokens[3]);
-        long long buy_now_price = parse_price(tokens[4]);
+        long long start_price = parse_price(tokens[2]);
+        long long buy_now_price = parse_price(tokens[3]);
         if (start_price < 0 || buy_now_price < 0) {
             send_message(socket_fd, "ERROR Invalid price\n");
             return;
         }
-        add_item(client_index, room_id, tokens[2], start_price, buy_now_price);
+        add_item(client_index, room_id, tokens[1], start_price, buy_now_price);
     }
     else if (strcmp(tokens[0], "LIST_ITEMS") == 0 && count == 2) {
         if (!require_login(client_index)) {
@@ -503,16 +493,11 @@ void handle_command(int client_index, char *command) {
             handle_auction_selection(client_index, tokens + 1, count - 1);
         }
     }
-    else if (strcmp(tokens[0], "NEXT_ITEM") == 0 && count == 2) {
-        if (!require_login(client_index)) {
+    else if (strcmp(tokens[0], "NEXT_ITEM") == 0 && count == 1) {
+        if (!require_joined_room(client_index)) {
             return;
         }
-        int room_id = parse_room_id(tokens[1]);
-        if (room_id < 0) {
-            send_message(socket_fd, "ERROR Invalid room ID\n");
-            return;
-        }
-        next_item(client_index, room_id);
+        next_item(client_index, clients[client_index].current_room_id);
     }
     else if (strcmp(tokens[0], "STOP_AUCTION") == 0 && (count == 1 || count == 2)) {
         if (!require_login(client_index)) {
