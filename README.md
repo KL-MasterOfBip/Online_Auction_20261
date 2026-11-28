@@ -431,7 +431,7 @@ Các chức năng nghiệp vụ của ứng dụng đấu giá sẽ được tri
 ## Đặt giá và thông báo thành viên — mục 9–11
 
 Chạy `make` tại thư mục project, rồi chạy `./server` và `./client` ở hai terminal.
-Chủ phòng tạo vật phẩm và mở phiên bằng `START_AUCTION <room_id>` như trước.
+Chủ phòng dùng `START_AUCTION <item_id> [item_id ...]` để chọn thứ tự đấu giá.
 Người mua đăng nhập, `JOIN_ROOM <room_id>`, rồi nhập:
 
 ```text
@@ -508,5 +508,21 @@ Server phát `EVENT AUCTION_STOPPED <room_id> REASON <reason>` cho phòng.
 
 Nếu dừng khi vật phẩm chưa bán, server đưa vật phẩm về `PENDING`, giữ nguyên ID,
 tên, giá khởi điểm và giá mua ngay. Các bid của lượt đã dừng được đặt lại. Chủ
-phòng dùng `START_AUCTION <room_id>` để mở lại vật phẩm đó. Vật phẩm đã bán giữ
+phòng dùng `START_AUCTION <item_id>` để mở lại vật phẩm đó. Vật phẩm đã bán giữ
 nguyên kết quả.
+
+
+## Chọn vật phẩm cho phiên đấu giá
+
+`ADD_ITEM` đưa vật phẩm vào kho ở trạng thái `PENDING`. Dùng `LIST_ITEMS <room_id>`
+để xem ID. Ví dụ `START_AUCTION 5 2 4` mở lượt cho vật phẩm 5, rồi
+`NEXT_ITEM <room_id>` chuyển đến 2 và 4 theo thứ tự đã chọn. Các ID phải khác nhau, thuộc
+cùng phòng của người bán và đang `PENDING`.
+
+Gõ `START_AUCTION` để nhập danh sách ID ở dòng tiếp theo. Có thể nhập `f` để
+chọn toàn bộ vật phẩm `PENDING` theo thứ tự ID của phòng mình sở hữu và đang tham gia,
+hoặc phòng duy nhất mình sở hữu. Dùng `f <room_id>` nếu cần chỉ rõ phòng, hoặc nhập
+`START_AUCTION f <room_id>` trên một dòng.
+
+Danh sách được chốt lúc bắt đầu phiên. Vật phẩm thêm sau đó vẫn ở kho, còn vật
+phẩm trong danh sách đã bị xóa hoặc mua ngay sẽ được bỏ qua khi chuyển lượt.

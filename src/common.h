@@ -37,6 +37,7 @@ typedef enum {
     ADD_ITEM_NAME,
     ADD_ITEM_START_PRICE,
     ADD_ITEM_BUY_NOW_PRICE,
+    START_AUCTION_ITEMS,
     STOP_AUCTION_CONFIRM
 } InputState;
 
@@ -67,6 +68,9 @@ typedef struct {
     char owner[USERNAME_SIZE];
     int member_count;
     int current_item_id;  /* 0: khong co vat pham dang dau gia hoac cho NEXT_ITEM */
+    int auction_item_ids[MAX_ITEMS_PER_ROOM];
+    int auction_item_count;
+    int next_auction_item;
     int is_active;
 } AuctionRoom;
 

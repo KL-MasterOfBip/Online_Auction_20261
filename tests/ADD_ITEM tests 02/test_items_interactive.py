@@ -202,7 +202,7 @@ class InteractiveAddItemTests(ServerTestCase):
         self.owner.cmd("Laptop")
         self.owner.cmd("1000")
         self.owner.cmd("2000")
-        self.assertEqual(self.owner.cmd("START_AUCTION %d" % self.room_id),
+        self.assertEqual(self.owner.cmd("START_AUCTION f %d" % self.room_id),
                          "OK AUCTION_STARTED 1 Laptop START 1000 BUYNOW 2000")
 
     def test_21_other_input_flows_still_work(self):

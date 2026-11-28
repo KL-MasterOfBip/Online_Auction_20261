@@ -23,7 +23,7 @@ class BidTests(base.ServerTestCase):
         self.assertEqual(self.buyer.cmd(f'JOIN_ROOM {self.room}'), 'OK JOINED_ROOM Shop')
 
     def start(self):
-        self.assertTrue(self.owner.cmd(f'START_AUCTION {self.room}').startswith('OK AUCTION_STARTED'))
+        self.assertTrue(self.owner.cmd(f'START_AUCTION f {self.room}').startswith('OK AUCTION_STARTED'))
         self.assertTrue(self.buyer.read_line().startswith('EVENT ITEM_STARTED'))
 
     def bid(self, price, client=None, item=None):
@@ -150,7 +150,7 @@ class BidTests(base.ServerTestCase):
         other = self.make_user('other')
         other.cmd(f'JOIN_ROOM {room2}')
         self.start()
-        self.owner.cmd(f'START_AUCTION {room2}')
+        self.owner.cmd(f'START_AUCTION f {room2}')
         other.read_line()
         self.accepted(110000)
         self.assertEqual(self.bid(210000, item=item2), 'ERROR Not in item room')

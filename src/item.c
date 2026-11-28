@@ -75,20 +75,15 @@ static int find_next_item(int room_id, int after_id) {
     return best;
 }
 
-static int find_first_pending_item(int room_id) {
-    int best = -1;
-
-    for (int i = 0; i < MAX_ITEMS; i++) {
-        if (!items[i].is_active || items[i].room_id != room_id ||
-            items[i].status != ITEM_PENDING) {
-            continue;
-        }
-        if (best < 0 || items[i].item_id < items[best].item_id) {
-            best = i;
+static int take_next_auction_item(AuctionRoom *room) {
+    while (room->next_auction_item < room->auction_item_count) {
+        int item_id = room->auction_item_ids[room->next_auction_item++];
+        int index = find_item_by_id(item_id);
+        if (index >= 0 && items[index].status == ITEM_PENDING) {
+            return index;
         }
     }
-
-    return best;
+    return -1;
 }
 
 static void describe_item(const AuctionItem *item, char *output, size_t size) {
@@ -270,12 +265,43 @@ void remove_item(int client_index, int item_id) {
     send_message(client->socket_fd, response);
 }
 
-void start_auction(int client_index, int room_id) {
+void start_auction(int client_index, int room_id, const int *item_ids, int count) {
     Client *client = &clients[client_index];
 
     if (client->user_index < 0) {
         send_message(client->socket_fd, "ERROR Not logged in\n");
         return;
+    }
+
+    if (count > 0) {
+        int first = find_item_by_id(item_ids[0]);
+        if (first < 0) {
+            send_message(client->socket_fd, "ERROR Item not found\n");
+            return;
+        }
+        room_id = items[first].room_id;
+    }
+    else if (room_id == 0) {
+        int joined_room = find_room_by_id(client->current_room_id);
+        if (joined_room >= 0 && is_room_owner(client->user_index, joined_room)) {
+            room_id = rooms[joined_room].room_id;
+        }
+        else {
+            for (int i = 0; i < MAX_ROOMS; i++) {
+                if (rooms[i].is_active && is_room_owner(client->user_index, i)) {
+                    if (room_id != 0) {
+                        send_message(client->socket_fd,
+                                     "ERROR Specify room ID: START_AUCTION f <room_id>\n");
+                        return;
+                    }
+                    room_id = rooms[i].room_id;
+                }
+            }
+            if (room_id == 0) {
+                send_message(client->socket_fd, "ERROR No owned rooms\n");
+                return;
+            }
+        }
     }
 
     int room_index = find_room_by_id(room_id);
@@ -294,12 +320,52 @@ void start_auction(int client_index, int room_id) {
         return;
     }
 
-    int item_index = find_first_pending_item(room_id);
-    if (item_index < 0) {
-        send_message(client->socket_fd, "ERROR No pending items\n");
-        return;
+    int selected_ids[MAX_ITEMS_PER_ROOM];
+    int selected_count = 0;
+    if (count == 0) {
+        int last_id = 0;
+        int index;
+        while ((index = find_next_item(room_id, last_id)) >= 0) {
+            last_id = items[index].item_id;
+            if (items[index].status == ITEM_PENDING) {
+                selected_ids[selected_count++] = last_id;
+            }
+        }
+        if (selected_count == 0) {
+            send_message(client->socket_fd, "ERROR No pending items\n");
+            return;
+        }
+    }
+    else {
+        for (int i = 0; i < count; i++) {
+            int index = find_item_by_id(item_ids[i]);
+            if (index < 0) {
+                send_message(client->socket_fd, "ERROR Item not found\n");
+                return;
+            }
+            if (items[index].room_id != room_id) {
+                send_message(client->socket_fd, "ERROR Items must belong to the same room\n");
+                return;
+            }
+            if (items[index].status != ITEM_PENDING) {
+                send_message(client->socket_fd, "ERROR Item is not pending\n");
+                return;
+            }
+            for (int j = 0; j < selected_count; j++) {
+                if (selected_ids[j] == item_ids[i]) {
+                    send_message(client->socket_fd, "ERROR Duplicate item ID\n");
+                    return;
+                }
+            }
+            selected_ids[selected_count++] = item_ids[i];
+        }
     }
 
+    AuctionRoom *room = &rooms[room_index];
+    memcpy(room->auction_item_ids, selected_ids, (size_t)selected_count * sizeof(selected_ids[0]));
+    room->auction_item_count = selected_count;
+    room->next_auction_item = 0;
+    int item_index = take_next_auction_item(room);
     begin_item(room_index, item_index);
 
     char info[192];
@@ -339,6 +405,7 @@ void next_item(int client_index, int room_id) {
 
     if (current_index < 0) {
         rooms[room_index].current_item_id = 0;
+        rooms[room_index].auction_item_count = 0;
         send_message(client->socket_fd, "ERROR No item is being auctioned\n");
         return;
     }
@@ -366,8 +433,9 @@ void next_item(int client_index, int room_id) {
         broadcast_to_room(room_id, message, client_index);
     }
 
-    int next_index = find_first_pending_item(room_id);
+    int next_index = take_next_auction_item(&rooms[room_index]);
     if (next_index < 0) {
+        rooms[room_index].auction_item_count = 0;
         log_event("AUCTION_FINISHED room_id=%d", room_id);
         send_message(client->socket_fd, "OK AUCTION_FINISHED\n");
         broadcast_to_room(room_id, "EVENT AUCTION_FINISHED\n", client_index);
@@ -400,6 +468,7 @@ static void stop_auction(int room_index, AuctionItem *item, int requester,
     item->deadline_ms = 0;
     item->calls_sent = 0;
     room->current_item_id = 0;
+    room->auction_item_count = 0;
     log_event("AUCTION_STOPPED room_id=%d item_id=%d reason=%s",
               room->room_id, item->item_id, reason);
 

@@ -20,7 +20,7 @@ class NextItemTests(ServerTestCase):
         return result
 
     def start(self):
-        response = self.owner.cmd("START_AUCTION %d" % self.room_id)
+        response = self.owner.cmd("START_AUCTION f %d" % self.room_id)
         self.assertTrue(response.startswith("OK AUCTION_STARTED"), response)
 
     def next(self, client=None, room_id=None):
@@ -99,18 +99,19 @@ class NextItemTests(ServerTestCase):
         self.start()
         self.next()
         self.owner.read_until("OK AUCTION_FINISHED")
-        self.assertEqual(self.owner.cmd("START_AUCTION %d" % self.room_id), "ERROR No pending items")
+        self.assertEqual(self.owner.cmd("START_AUCTION f %d" % self.room_id), "ERROR No pending items")
         self.add_item(self.owner, self.room_id, "B")
-        self.assertTrue(self.owner.cmd("START_AUCTION %d" % self.room_id).startswith("OK AUCTION_STARTED 2 B"))
+        self.assertTrue(self.owner.cmd("START_AUCTION f %d" % self.room_id).startswith("OK AUCTION_STARTED 2 B"))
         self.assertEqual(self.statuses(self.owner, self.room_id), {1: "ENDED", 2: "AUCTIONING"})
 
-    def test_12_item_added_during_auction_is_auctioned_later(self):
+    def test_12_items_added_after_full_selection_stay_pending(self):
         self.add_item(self.owner, self.room_id, "A")
         self.start()
-        self.add_item(self.owner, self.room_id, "B")
+        second = self.add_item(self.owner, self.room_id, "B")
         self.next()
         self.assertEqual(self.owner.read_line(), "OK ITEM_ENDED 1 A")
-        self.assertTrue(self.owner.read_line().startswith("OK ITEM_STARTED 2 B"))
+        self.assertEqual(self.owner.read_line(), "OK AUCTION_FINISHED")
+        self.assertEqual(self.statuses(self.owner, self.room_id)[second], "PENDING")
 
     def test_13_removed_pending_item_is_skipped(self):
         for name in ["A", "B", "C"]:
@@ -204,7 +205,7 @@ class NextItemTests(ServerTestCase):
         self.add_item(self.owner, room_b, "B1")
         self.add_item(self.owner, room_b, "B2")
         self.start()
-        self.assertTrue(self.owner.cmd("START_AUCTION %d" % room_b).startswith("OK AUCTION_STARTED 3 B1"))
+        self.assertTrue(self.owner.cmd("START_AUCTION f %d" % room_b).startswith("OK AUCTION_STARTED 3 B1"))
         self.next(room_id=room_b)
         self.assertEqual(self.owner.read_line(), "OK ITEM_ENDED 3 B1")
         self.assertTrue(self.owner.read_line().startswith("OK ITEM_STARTED 4 B2"))
@@ -254,6 +255,53 @@ class NextItemTests(ServerTestCase):
         self.assertEqual(lines[2], "OK ITEM_ENDED 2 B")
         self.assertEqual(lines[3], "OK AUCTION_FINISHED")
         self.assertEqual(lines[4], "ERROR No item is being auctioned")
+
+
+    def test_explicit_selection_keeps_order_and_skips_unselected_items(self):
+        ids = [self.add_item(self.owner, self.room_id, f"A{i}") for i in range(7)]
+        chosen = [ids[6], ids[1], ids[4], ids[0], ids[5], ids[2]]
+        cmd = "START_AUCTION " + " ".join(map(str, chosen))
+        self.assertTrue(self.owner.cmd(cmd).startswith(f"OK AUCTION_STARTED {chosen[0]} "))
+        self.assertEqual(self.statuses(self.owner, self.room_id)[ids[3]], "PENDING")
+        for item in chosen[1:]:
+            self.next()
+            self.assertTrue(self.owner.read_line().startswith("OK ITEM_ENDED "))
+            self.assertTrue(self.owner.read_line().startswith(f"OK ITEM_STARTED {item} "))
+        self.next()
+        self.owner.read_until("OK AUCTION_FINISHED")
+        self.assertEqual(self.statuses(self.owner, self.room_id)[ids[3]], "PENDING")
+
+    def test_invalid_selection_does_not_start_any_items(self):
+        item = self.add_item(self.owner, self.room_id, "A")
+        room_b = self.make_room(self.owner, "RoomB")
+        other_item = self.add_item(self.owner, room_b, "B")
+        cases = [(f"{item} {item}", "Duplicate item ID"),
+                 (f"{item} {other_item}", "Items must belong to the same room"),
+                 (f"{item} 999", "Item not found"), (f"{item} abc", "Invalid item ID"),
+                 (" ".join([str(item)] * 21), "Invalid auction item list")]
+        for args, error in cases:
+            self.assertEqual(self.owner.cmd(f"START_AUCTION {args}"), f"ERROR {error}")
+        self.assertEqual(self.statuses(self.owner, self.room_id), {item: "PENDING"})
+        self.assertEqual(self.owner.cmd("START_AUCTION f"),
+                         "ERROR Specify room ID: START_AUCTION f <room_id>")
+        self.owner.cmd(f"JOIN_ROOM {self.room_id}")
+        self.assertTrue(self.owner.cmd("START_AUCTION f").startswith(f"OK AUCTION_STARTED {item} "))
+
+    def test_sold_queued_item_is_skipped_and_stopping_discards_queue(self):
+        a, b, c = [self.add_item(self.owner, self.room_id, name) for name in ("A", "B", "C")]
+        buyer = self.make_user("buyer")
+        self.join(buyer, self.room_id, "RoomA")
+        self.owner.cmd(f"START_AUCTION {a} {b} {c}")
+        buyer.read_line()
+        self.assertTrue(buyer.cmd(f"BUY_NOW {b}").startswith(f"OK BUY_NOW {b} "))
+        self.next()
+        self.assertTrue(self.owner.read_line().startswith(f"OK ITEM_ENDED {a} "))
+        self.assertTrue(self.owner.read_line().startswith(f"OK ITEM_STARTED {c} "))
+        self.assertEqual(self.owner.cmd("STOP_AUCTION"), "Stop auction? (y/n):")
+        self.assertEqual(self.owner.cmd("y"), f"OK AUCTION_STOPPED {self.room_id}")
+        self.assertEqual(self.owner.cmd(f"NEXT_ITEM {self.room_id}"), "ERROR No item is being auctioned")
+        self.assertEqual(self.owner.cmd(f"START_AUCTION {b}"), "ERROR Item is not pending")
+        self.assertTrue(self.owner.cmd(f"START_AUCTION {c}").startswith(f"OK AUCTION_STARTED {c} "))
 
 
 if __name__ == "__main__":

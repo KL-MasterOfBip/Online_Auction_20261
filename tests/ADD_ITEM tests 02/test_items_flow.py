@@ -31,10 +31,10 @@ class ItemFlowTests(ServerTestCase):
             "END_ITEM_LIST",
         ])
         self.assertEqual(buyer1.cmd("REMOVE_ITEM 1"), "ERROR Not room owner")
-        self.assertEqual(buyer1.cmd("START_AUCTION %d" % room_id), "ERROR Not room owner")
+        self.assertEqual(buyer1.cmd("START_AUCTION f %d" % room_id), "ERROR Not room owner")
         self.assertEqual(buyer1.cmd("NEXT_ITEM %d" % room_id), "ERROR Not room owner")
 
-        self.assertEqual(owner.cmd("START_AUCTION %d" % room_id),
+        self.assertEqual(owner.cmd("START_AUCTION f %d" % room_id),
                          "OK AUCTION_STARTED 1 Laptop START 1000000 BUYNOW 5000000")
         for buyer in (buyer1, buyer2):
             self.assertEqual(buyer.read_line(), "EVENT ITEM_STARTED 1 Laptop START 1000000 BUYNOW 5000000")
@@ -71,7 +71,7 @@ class ItemFlowTests(ServerTestCase):
             member = self.make_user("member%d" % number)
             self.join(member, room_id, "Big")
             members.append(member)
-        self.assertTrue(owner.cmd("START_AUCTION %d" % room_id).startswith("OK AUCTION_STARTED 1 A"))
+        self.assertTrue(owner.cmd("START_AUCTION f %d" % room_id).startswith("OK AUCTION_STARTED 1 A"))
         owner.send("NEXT_ITEM %d" % room_id)
         owner.read_line()
         owner.read_line()
@@ -89,7 +89,7 @@ class ItemFlowTests(ServerTestCase):
         owner.cmd("ADD_ITEM %d B 1000 2000" % room_id)
         self.join(stay, room_id, "Shop")
         self.join(leave, room_id, "Shop")
-        owner.cmd("START_AUCTION %d" % room_id)
+        owner.cmd("START_AUCTION f %d" % room_id)
         self.assertTrue(stay.read_line().startswith("EVENT ITEM_STARTED 1"))
         self.assertTrue(leave.read_line().startswith("EVENT ITEM_STARTED 1"))
         self.assertEqual(leave.cmd("LEAVE_ROOM"), "OK LEFT_ROOM")
@@ -104,11 +104,11 @@ class ItemFlowTests(ServerTestCase):
         room_id = self.make_room(owner, "Shop")
         owner.cmd("ADD_ITEM %d A 1000 2000" % room_id)
         owner.cmd("ADD_ITEM %d B 1000 2000" % room_id)
-        owner.cmd("START_AUCTION %d" % room_id)
+        owner.cmd("START_AUCTION f %d" % room_id)
         owner.close()
         again = self.connect()
         self.assertEqual(again.cmd("LOGIN seller %s" % self.password), "OK Login successful")
-        self.assertEqual(again.cmd("START_AUCTION %d" % room_id), "ERROR Auction already running")
+        self.assertEqual(again.cmd("START_AUCTION f %d" % room_id), "ERROR Auction already running")
         again.send("NEXT_ITEM %d" % room_id)
         self.assertEqual(again.read_line(), "OK ITEM_ENDED 1 A")
         self.assertTrue(again.read_line().startswith("OK ITEM_STARTED 2 B"))
@@ -119,7 +119,7 @@ class ItemFlowTests(ServerTestCase):
         owner.cmd("ADD_ITEM %d A 1000 2000" % room_id)
         self.assertEqual(owner.cmd("LOGOUT"), "OK Logout successful")
         for command in ["ADD_ITEM %d B 1000 2000" % room_id, "LIST_ITEMS %d" % room_id,
-                        "REMOVE_ITEM 1", "START_AUCTION %d" % room_id, "NEXT_ITEM %d" % room_id,
+                        "REMOVE_ITEM 1", "START_AUCTION f %d" % room_id, "NEXT_ITEM %d" % room_id,
                         "ADD_ITEM"]:
             self.assertEqual(owner.cmd(command), "ERROR Not logged in", command)
 
@@ -130,7 +130,7 @@ class ItemFlowTests(ServerTestCase):
         owner.cmd("ADD_ITEM %d B 1000 2000" % room_id)
         owner.cmd("REMOVE_ITEM 2")
         owner.cmd("ADD_ITEM %d C 1000 2000" % room_id)
-        owner.cmd("START_AUCTION %d" % room_id)
+        owner.cmd("START_AUCTION f %d" % room_id)
         owner.send("NEXT_ITEM %d" % room_id)
         owner.read_line()
         owner.read_line()

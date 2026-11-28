@@ -15,7 +15,7 @@ void add_item(int client_index,
               long long buy_now_price);
 void list_items(int client_index, int room_id);
 void remove_item(int client_index, int item_id);
-void start_auction(int client_index, int room_id);
+void start_auction(int client_index, int room_id, const int *item_ids, int count);
 void next_item(int client_index, int room_id);
 void request_stop_auction(int client_index, int room_id);
 void confirm_stop_auction(int client_index, const char *answer);
