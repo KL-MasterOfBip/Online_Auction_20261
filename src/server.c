@@ -50,33 +50,45 @@ int send_message(int socket_fd, const char *message) {
     return send_all(socket_fd, message, (int)strlen(message));
 }
 
+/* Dua slot client ve trang thai sach de dung chung cho accept va close. */
+static void reset_client(int index) {
+    Client *client = &clients[index];
+    client->socket_fd = -1;
+    memset(client->buffer, 0, sizeof(client->buffer));
+    client->length = 0;
+    client->user_index = -1;
+    client->current_room_id = -1;
+    client->input_state = INPUT_COMMAND;
+    memset(client->pending_username, 0, sizeof(client->pending_username));
+    client->pending_stop_item_id = 0;
+    memset(client->pending_item_name, 0, sizeof(client->pending_item_name));
+    client->pending_start_price = 0;
+}
+
 static void close_client(int index) {
-    if (clients[index].socket_fd >= 0) {
-        int user_index = clients[index].user_index;
-
-        /* Neu mat ket noi, tu dong roi phong va dang xuat. */
-        const char *username = (user_index >= 0 && user_index < user_count)
-                                   ? users[user_index].username : "guest";
-        int old_room_id = clients[index].current_room_id;
-        log_event("CLIENT_DISCONNECTED fd=%d user=%s room_id=%d",
-                  clients[index].socket_fd, username, old_room_id);
-        remove_client_from_room(index);
-
-        if (user_index >= 0 && user_index < user_count) {
-            users[user_index].is_logged_in = 0;
-            users[user_index].client_fd = -1;
-        }
-
-        close(clients[index].socket_fd);
-        clients[index].socket_fd = -1;
-        clients[index].length = 0;
-        clients[index].user_index = -1;
-        clients[index].current_room_id = -1;
-        clients[index].input_state = INPUT_COMMAND;
-        memset(clients[index].pending_username, 0, sizeof(clients[index].pending_username));
-        memset(clients[index].pending_item_name, 0, sizeof(clients[index].pending_item_name));
-        clients[index].pending_start_price = 0;
+    int socket_fd = clients[index].socket_fd;
+    if (socket_fd < 0) {
+        reset_client(index);
+        return;
     }
+
+    int user_index = clients[index].user_index;
+    const char *username = (user_index >= 0 && user_index < user_count)
+                               ? users[user_index].username : "guest";
+    int old_room_id = clients[index].current_room_id;
+    log_event("CLIENT_DISCONNECTED fd=%d user=%s room_id=%d",
+              socket_fd, username, old_room_id);
+
+    /* Roi phong truoc khi reset de co the thong bao MEMBER_LEFT. */
+    remove_client_from_room(index);
+
+    if (user_index >= 0 && user_index < user_count) {
+        users[user_index].is_logged_in = 0;
+        users[user_index].client_fd = -1;
+    }
+
+    close(socket_fd);
+    reset_client(index);
 }
 
 int main(void) {
@@ -87,14 +99,7 @@ int main(void) {
     signal(SIGPIPE, SIG_IGN);
 
     for (int i = 0; i < MAX_CLIENTS; i++) {
-        clients[i].socket_fd = -1;
-        clients[i].length = 0;
-        clients[i].user_index = -1;
-        clients[i].current_room_id = -1;
-        clients[i].input_state = INPUT_COMMAND;
-        clients[i].pending_username[0] = '\0';
-        clients[i].pending_item_name[0] = '\0';
-        clients[i].pending_start_price = 0;
+        reset_client(i);
     }
 
     memset(rooms, 0, sizeof(rooms));
@@ -178,14 +183,8 @@ int main(void) {
 
                 for (int i = 0; i < MAX_CLIENTS; i++) {
                     if (clients[i].socket_fd < 0) {
+                        reset_client(i);
                         clients[i].socket_fd = client_fd;
-                        clients[i].length = 0;
-                        clients[i].user_index = -1;
-                        clients[i].current_room_id = -1;
-                        clients[i].input_state = INPUT_COMMAND;
-                        clients[i].pending_username[0] = '\0';
-                        clients[i].pending_item_name[0] = '\0';
-                        clients[i].pending_start_price = 0;
 
                         send_message(client_fd,
                                      "OK Connected to auction server\n");

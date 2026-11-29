@@ -33,13 +33,23 @@ void remove_client_from_room(int client_index) {
         return;
     }
 
-    int room_index = find_room_by_id(client->current_room_id);
+    int old_room_id = client->current_room_id;
+    int room_index = find_room_by_id(old_room_id);
+    char event[128];
+    const char *username = (client->user_index >= 0 &&
+                            client->user_index < user_count)
+                               ? users[client->user_index].username : "guest";
 
-    if (room_index >= 0 && rooms[room_index].member_count > 0) {
-        rooms[room_index].member_count--;
+    if (room_index >= 0) {
+        if (rooms[room_index].member_count > 0) {
+            rooms[room_index].member_count--;
+        }
+        snprintf(event, sizeof(event), "EVENT MEMBER_LEFT %s\n", username);
+        broadcast_to_room(old_room_id, event, client_index);
     }
 
     client->current_room_id = -1;
+    client->pending_stop_item_id = 0;
 }
 
 /* Dem phong theo chu so huu, khong theo ket noi hay phong dang tham gia. */
@@ -165,6 +175,11 @@ void join_room(int client_index, int room_id) {
     snprintf(response, sizeof(response), "OK JOINED_ROOM %s\n",
              rooms[room_index].room_name);
     send_message(client->socket_fd, response);
+
+    char event[128];
+    snprintf(event, sizeof(event), "EVENT MEMBER_JOINED %s\n",
+             users[client->user_index].username);
+    broadcast_to_room(room_id, event, client_index);
 }
 
 void leave_room(int client_index) {
