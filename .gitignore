@@ -8,5 +8,4 @@ coverage/
 /docs/IT4062_ThuchanhLapTrinhMang_LectureNotes_1.pdf
 
 # Local Git line-ending configuration
-/.gitattributes
-/tests
+/.gitattribute
