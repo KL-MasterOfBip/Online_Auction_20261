@@ -67,7 +67,8 @@ int send_all(int socket_fd, const char *data, size_t length) {
 /* Phan hoi TCP theo dong; chi prompt password moi tat echo terminal. */
 int display_response(char *line) {
     int password_prompt = strcmp(line, "New password:") == 0 ||
-                          strcmp(line, "Password:") == 0;
+                          strcmp(line, "Password:") == 0 ||
+                          strcmp(line, "Current password:") == 0;
     int username_prompt = strcmp(line, "New username:") == 0 ||
                           strcmp(line, "Username:") == 0;
     int room_prompt = strcmp(line, "Room name:") == 0 ||

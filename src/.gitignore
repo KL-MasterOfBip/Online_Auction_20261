@@ -1,0 +1,12 @@
+/auction_server
+/client
+/auction_server.log
+/users.db
+/users.db.tmp
+/tests/test_core
+/tests/test_send
+/tests/test_core_cov
+/tests/server_test.o
+/tests/*.gcda
+/tests/*.gcno
+/tests/*.gcov

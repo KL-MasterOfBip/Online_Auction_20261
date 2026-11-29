@@ -11,6 +11,10 @@
 #define BUFFER_SIZE 1024
 #define RESPONSE_SIZE 2048
 
+#ifndef CLIENT_IDLE_TIMEOUT_MS
+#define CLIENT_IDLE_TIMEOUT_MS 600000LL
+#endif
+
 #define MAX_USERS 100
 #define USERNAME_SIZE 32
 #define PASSWORD_SIZE 64
@@ -37,7 +41,9 @@ typedef enum {
     ADD_ITEM_START_PRICE,
     ADD_ITEM_BUY_NOW_PRICE,
     START_AUCTION_ITEMS,
-    STOP_AUCTION_CONFIRM
+    STOP_AUCTION_CONFIRM,
+    CHANGE_PASSWORD_CURRENT,
+    CHANGE_PASSWORD_NEW
 } InputState;
 
 typedef struct {
@@ -49,6 +55,8 @@ typedef struct {
     InputState input_state;
     char pending_username[USERNAME_SIZE];
     int pending_stop_item_id;
+    long long last_activity_ms;
+    int slow_drop_logged;
     char pending_item_name[ITEM_NAME_SIZE];
     long long pending_start_price;
 } Client;

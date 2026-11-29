@@ -203,10 +203,14 @@ void list_items(int client_index, int room_id) {
     while ((index = find_next_item(room_id, last_id)) >= 0) {
         char response[256];
         snprintf(response, sizeof(response),
-                 "ITEM %d %s START %lld BUYNOW %lld STATUS %s\n",
+                 "ITEM %d %s START %lld CURRENT %lld LEADER %s BUYNOW %lld STATUS %s\n",
                  items[index].item_id,
                  items[index].name,
                  items[index].start_price,
+                 items[index].current_price,
+                 (items[index].highest_bidder >= 0 &&
+                  items[index].highest_bidder < user_count)
+                     ? users[items[index].highest_bidder].username : "NONE",
                  items[index].buy_now_price,
                  item_status_name(items[index].status));
         if (send_message(client->socket_fd, response) < 0) {
@@ -221,6 +225,38 @@ void list_items(int client_index, int room_id) {
     }
 
     send_message(client->socket_fd, "END_ITEM_LIST\n");
+}
+
+void send_auction_status(int client_index, int room_id) {
+    Client *client = &clients[client_index];
+    int room_index = find_room_by_id(room_id);
+    if (room_index < 0) {
+        send_message(client->socket_fd, "ERROR Room not found\n");
+        return;
+    }
+
+    int item_id = rooms[room_index].current_item_id;
+    int item_index = item_id == 0 ? -1 : find_item_by_id(item_id);
+    if (item_index < 0) {
+        send_message(client->socket_fd,
+                     "AUCTION_STATUS NO_ACTIVE_ITEM\n");
+        return;
+    }
+
+    AuctionItem *item = &items[item_index];
+    const char *leader = (item->highest_bidder >= 0 &&
+                          item->highest_bidder < user_count)
+                             ? users[item->highest_bidder].username : "NONE";
+    long long now = monotonic_ms();
+    long long remaining = item->deadline_ms > 0 && now >= 0 &&
+                          item->deadline_ms > now
+                              ? (item->deadline_ms - now + 999) / 1000 : 0;
+    char response[320];
+    snprintf(response, sizeof(response),
+             "AUCTION_STATUS ITEM %d %s STATUS %s CURRENT %lld LEADER %s CALLS %d REMAINING_SECONDS %lld\n",
+             item->item_id, item->name, item_status_name(item->status),
+             item->current_price, leader, item->calls_sent, remaining);
+    send_message(client->socket_fd, response);
 }
 
 void remove_item(int client_index, int item_id) {
@@ -620,6 +656,8 @@ void place_bid(int client_index, int item_id, long long price) {
         return;
     }
     if (price <= 0 || price > MAX_PRICE) {
+        log_event("BID_REJECTED username=%s item_id=%d price=%lld reason=INVALID_PRICE",
+                  users[client->user_index].username, item_id, price);
         send_message(socket_fd, "ERROR Invalid price\n");
         return;
     }
@@ -627,10 +665,14 @@ void place_bid(int client_index, int item_id, long long price) {
     AuctionItem *item = find_item_for_buyer(client_index, item_id,
                                            "ERROR Cannot bid on own item\n", &room_index);
     if (item == NULL) {
+        log_event("BID_REJECTED username=%s item_id=%d price=%lld reason=ITEM_UNAVAILABLE_OR_OWN_ITEM",
+                  users[client->user_index].username, item_id, price);
         return;
     }
     if (item->status != ITEM_AUCTIONING ||
         rooms[room_index].current_item_id != item_id) {
+        log_event("BID_REJECTED username=%s item_id=%d price=%lld reason=NOT_AUCTIONING",
+                  users[client->user_index].username, item_id, price);
         send_message(socket_fd, "ERROR Item is not being auctioned\n");
         return;
     }
@@ -644,6 +686,8 @@ void place_bid(int client_index, int item_id, long long price) {
     /* Gia duoc gioi han boi MAX_PRICE nen phep cong khong tran long long. */
     long long minimum = item->current_price + MIN_BID_INCREMENT;
     if (price < minimum) {
+        log_event("BID_REJECTED username=%s item_id=%d price=%lld minimum=%lld reason=BELOW_MINIMUM",
+                  users[client->user_index].username, item_id, price, minimum);
         char response[128];
         snprintf(response, sizeof(response), "ERROR Bid must be at least %lld\n", minimum);
         send_message(socket_fd, response);
@@ -721,6 +765,8 @@ long long process_auction_timers(void) {
             int call = item->calls_sent++;
             snprintf(message, sizeof(message), "EVENT AUCTION_CALL %d %lld VND, %s (%d/3).\n",
                      item->item_id, item->current_price, calls[call], call + 1);
+            log_event("AUCTION_CALL room_id=%d item_id=%d call=%d price=%lld",
+                      item->room_id, item->item_id, call + 1, item->current_price);
             if (item->calls_sent == 3) {
                 /* Giu current_item_id de cho chu phong dung NEXT_ITEM. */
                 item->status = ITEM_ENDED;

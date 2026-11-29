@@ -63,6 +63,32 @@ static void handle_auth_input(int client_index, const char *input) {
     InputState state = client->input_state;
     int registering = state == REGISTER_USERNAME || state == REGISTER_PASSWORD;
 
+    if (state == CHANGE_PASSWORD_CURRENT) {
+        if (!valid_auth_input(input, PASSWORD_SIZE)) {
+            send_message(socket_fd, "ERROR Invalid password format\n");
+            send_message(socket_fd, "Current password:\n");
+            return;
+        }
+        if (!verify_current_password(client_index, input)) {
+            client->input_state = INPUT_COMMAND;
+            send_message(socket_fd, "ERROR Current password is incorrect\n");
+            return;
+        }
+        client->input_state = CHANGE_PASSWORD_NEW;
+        send_message(socket_fd, "New password:\n");
+        return;
+    }
+    if (state == CHANGE_PASSWORD_NEW) {
+        if (!valid_auth_input(input, PASSWORD_SIZE)) {
+            send_message(socket_fd, "ERROR Password must be 1-63 characters without whitespace\n");
+            send_message(socket_fd, "New password:\n");
+            return;
+        }
+        client->input_state = INPUT_COMMAND;
+        set_new_password(client_index, input);
+        return;
+    }
+
     if (state == REGISTER_USERNAME || state == LOGIN_USERNAME) {
         if (!valid_auth_input(input, USERNAME_SIZE)) {
             send_message(socket_fd, "ERROR Username must be 1-31 characters without whitespace\n");
@@ -350,7 +376,7 @@ void handle_command(int client_index, char *command) {
     else if (strcmp(tokens[0], "HELP") == 0 && count == 1) {
         send_message(socket_fd,
             "OK Commands: HELP, PING, REGISTER, LOGIN, LOGOUT, "
-            "CREATE_ROOM, LIST_ROOMS, JOIN_ROOM, LEAVE_ROOM, "
+            "CREATE_ROOM, LIST_ROOMS, JOIN_ROOM, LEAVE_ROOM, CHANGE_PASSWORD, AUCTION_STATUS, "
             "ADD_ITEM, LIST_ITEMS, REMOVE_ITEM, START_AUCTION, NEXT_ITEM, STOP_AUCTION, BID, BUY_NOW, QUIT\n");
     }
     else if (strcmp(tokens[0], "REGISTER") == 0 && count == 3) {
@@ -381,6 +407,13 @@ void handle_command(int client_index, char *command) {
     }
     else if (strcmp(tokens[0], "LOGOUT") == 0 && count == 1) {
         logout_user(client_index);
+    }
+    else if (strcmp(tokens[0], "CHANGE_PASSWORD") == 0 && count == 1) {
+        if (!require_login(client_index)) {
+            return;
+        }
+        clients[client_index].input_state = CHANGE_PASSWORD_CURRENT;
+        send_message(socket_fd, "Current password:\n");
     }
     else if ((strcmp(tokens[0], "CREATE_ROOM") == 0 ||
               strcmp(tokens[0], "JOIN_ROOM") == 0) && count == 1) {
@@ -475,6 +508,23 @@ void handle_command(int client_index, char *command) {
             return;
         }
         list_items(client_index, room_id);
+    }
+    else if (strcmp(tokens[0], "AUCTION_STATUS") == 0 && count == 1) {
+        if (!require_joined_room(client_index)) {
+            return;
+        }
+        send_auction_status(client_index, clients[client_index].current_room_id);
+    }
+    else if (strcmp(tokens[0], "AUCTION_STATUS") == 0 && count == 2) {
+        if (!require_login(client_index)) {
+            return;
+        }
+        int room_id = parse_room_id(tokens[1]);
+        if (room_id < 0) {
+            send_message(socket_fd, "ERROR Invalid room ID\n");
+            return;
+        }
+        send_auction_status(client_index, room_id);
     }
     else if (strcmp(tokens[0], "REMOVE_ITEM") == 0 && count == 2) {
         if (!require_login(client_index)) {

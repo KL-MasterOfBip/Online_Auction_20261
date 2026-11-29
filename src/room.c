@@ -2,6 +2,7 @@
 #include <string.h>
 #include "common.h"
 #include "room.h"
+#include "item.h"
 #include "logger.h"
 
 int find_room_by_id(int room_id) {
@@ -180,6 +181,9 @@ void join_room(int client_index, int room_id) {
     snprintf(event, sizeof(event), "EVENT MEMBER_JOINED %s\n",
              users[client->user_index].username);
     broadcast_to_room(room_id, event, client_index);
+
+    /* Client vao muon can biet ngay trang thai phien dang dien ra. */
+    send_auction_status(client_index, room_id);
 }
 
 void leave_room(int client_index) {
