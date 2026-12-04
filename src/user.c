@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <string.h>
 #include <ctype.h>
+#include <time.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include "common.h"
@@ -11,6 +12,34 @@
 
 #define USERS_DB "users.db"
 #define USERS_DB_TMP "users.db.tmp"
+
+#ifndef MAX_LOGIN_FAILURES
+#define MAX_LOGIN_FAILURES 5
+#endif
+
+#ifndef LOGIN_LOCK_MS
+#define LOGIN_LOCK_MS 60000LL
+#endif
+
+static long long monotonic_ms(void) {
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now) < 0) {
+        return -1;
+    }
+    return (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000;
+}
+
+static void send_account_locked(int socket_fd, long long remaining_ms) {
+    long long seconds = (remaining_ms + 999) / 1000;
+    if (seconds < 1) {
+        seconds = 1;
+    }
+    char message[96];
+    snprintf(message, sizeof(message),
+             "ERROR Account temporarily locked. Try again in %lld %s\n",
+             seconds, seconds == 1 ? "second" : "seconds");
+    send_message(socket_fd, message);
+}
 
 static int valid_field(const char *value, size_t capacity) {
     size_t length = strlen(value);
@@ -147,10 +176,38 @@ void login_user(int client_index, const char *username, const char *password) {
         return;
     }
     int index = find_user(username);
+    long long now = monotonic_ms();
+    int tracked = index >= 0 && now >= 0;
+
+    if (tracked && users[index].locked_until_ms > now) {
+        log_event("LOGIN_BLOCKED username=%s fd=%d", username, client->socket_fd);
+        send_account_locked(client->socket_fd, users[index].locked_until_ms - now);
+        return;
+    }
+
     if (index < 0 || strcmp(users[index].password, password) != 0) {
+        if (tracked) {
+            users[index].failed_logins++;
+            log_event("LOGIN_FAILED username=%s fd=%d attempts=%d",
+                      username, client->socket_fd, users[index].failed_logins);
+            if (users[index].failed_logins >= MAX_LOGIN_FAILURES) {
+                users[index].failed_logins = 0;
+                users[index].locked_until_ms = now + LOGIN_LOCK_MS;
+                log_event("ACCOUNT_LOCKED username=%s fd=%d seconds=%lld",
+                          username, client->socket_fd, LOGIN_LOCK_MS / 1000);
+                send_account_locked(client->socket_fd, LOGIN_LOCK_MS);
+                return;
+            }
+        }
+        else {
+            log_event("LOGIN_FAILED username=%s fd=%d", username, client->socket_fd);
+        }
         send_message(client->socket_fd, "ERROR Invalid username or password\n");
         return;
     }
+
+    users[index].failed_logins = 0;
+    users[index].locked_until_ms = 0;
     if (users[index].is_logged_in) {
         send_message(client->socket_fd, "ERROR Account already logged in\n");
         return;

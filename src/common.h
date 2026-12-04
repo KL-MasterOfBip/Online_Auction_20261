@@ -71,6 +71,8 @@ typedef struct {
     char password[PASSWORD_SIZE];
     int is_logged_in;
     int client_fd;
+    int failed_logins;
+    long long locked_until_ms;
 } User;
 
 typedef struct {
