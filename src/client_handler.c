@@ -8,6 +8,7 @@
 #include "user.h"
 #include "room.h"
 #include "item.h"
+#include "history.h"
 #include "logger.h"
 
 static int split_tokens(char *command, char *tokens[], int max_tokens) {
@@ -438,7 +439,13 @@ void handle_command(int client_index, char *command) {
         send_message(socket_fd,
             "OK Commands: HELP, PING, REGISTER, LOGIN, LOGOUT, "
             "CREATE_ROOM, LIST_ROOMS, JOIN_ROOM, LEAVE_ROOM, CHANGE_PASSWORD, AUCTION_STATUS, "
-            "ADD_ITEM, LIST_ITEMS, REMOVE_ITEM, START_AUCTION, NEXT_ITEM, STOP_AUCTION, BID, BUY_NOW, QUIT\n");
+            "ADD_ITEM, LIST_ITEMS, REMOVE_ITEM, START_AUCTION, NEXT_ITEM, STOP_AUCTION, BID, BUY_NOW, HISTORY, QUIT\n");
+    }
+    else if (strcmp(tokens[0], "HISTORY") == 0 && count == 1) {
+        if (!require_login(client_index)) {
+            return;
+        }
+        send_history(client_index);
     }
     else if (strcmp(tokens[0], "REGISTER") == 0 && count == 3) {
         size_t username_length = strlen(tokens[1]);
@@ -693,6 +700,7 @@ void handle_command(int client_index, char *command) {
              strcmp(tokens[0], "STOP_AUCTION") == 0 ||
              strcmp(tokens[0], "BID") == 0 ||
              strcmp(tokens[0], "BUY_NOW") == 0 ||
+             strcmp(tokens[0], "HISTORY") == 0 ||
              strcmp(tokens[0], "QUIT") == 0) {
         send_message(socket_fd, "ERROR Invalid command or arguments\n");
     }
