@@ -743,6 +743,194 @@ static void test_login_lockout(void) {
           "correct password resets the counter even if the account is already in use");
 }
 
+static int count_active_items(void) {
+    int total = 0;
+    for (int i = 0; i < MAX_ITEMS; i++) {
+        if (items[i].is_active) {
+            total++;
+        }
+    }
+    return total;
+}
+
+static void test_delete_room(void) {
+    unlink(HISTORY_DB);
+    setup();
+    clients[2].socket_fd = 102;
+    const char *busy_text = "ERROR Auction in progress. Use STOP_AUCTION first";
+
+    create_room(0, "delroom");
+    int room_id = rooms[0].room_id;
+    join_room(0, room_id);
+    join_room(1, room_id);
+    add_item(0, room_id, "Laptop", 100000, 500000);
+    add_item(0, room_id, "Phone", 200000, 600000);
+    int laptop = items[0].item_id;
+    int phone = items[1].item_id;
+
+    create_room(0, "keeproom");
+    int keep_id = rooms[1].room_id;
+    add_item(0, keep_id, "Camera", 100000, 400000);
+    int camera = items[2].item_id;
+
+    reset_output();
+    delete_room(2, room_id);
+    CHECK(strstr(output, "ERROR Not logged in") != NULL && rooms[0].is_active,
+          "guest cannot delete a room");
+    reset_output();
+    delete_room(1, room_id);
+    CHECK(strstr(output, "ERROR Not room owner") != NULL && rooms[0].is_active &&
+          clients[1].current_room_id == room_id && count_room_items(room_id) == 2,
+          "non-owner cannot delete a room and stays in it");
+    reset_output();
+    delete_room(0, 999);
+    CHECK(strstr(output, "ERROR Room not found") != NULL, "unknown room cannot be deleted");
+
+    start_auction(0, room_id, &laptop, 1);
+    reset_output();
+    delete_room(0, room_id);
+    CHECK(strstr(output, busy_text) != NULL && rooms[0].is_active &&
+          rooms[0].member_count == 2 && items[0].status == ITEM_AUCTIONING,
+          "room with a running auction cannot be deleted");
+    buy_now(1, laptop);
+    reset_output();
+    delete_room(0, room_id);
+    CHECK(strstr(output, busy_text) != NULL && rooms[0].is_active,
+          "room waiting for NEXT_ITEM cannot be deleted");
+    request_stop_auction(0, room_id);
+    confirm_stop_auction(0, "y");
+    CHECK(rooms[0].current_item_id == 0, "stopping the auction makes the room deletable");
+
+    reset_output();
+    delete_room(0, room_id);
+    CHECK(strstr(output, "OK ROOM_DELETED ID:") != NULL && !rooms[0].is_active,
+          "owner deletes an idle room");
+    CHECK(strstr(output, "EVENT ROOM_DELETED") != NULL && strstr(output, "delroom") != NULL,
+          "members are notified that the room was deleted");
+    CHECK(clients[0].current_room_id == -1 && clients[1].current_room_id == -1,
+          "all members are removed from the deleted room");
+    CHECK(count_room_items(room_id) == 0 && find_item_by_id(laptop) < 0 &&
+          find_item_by_id(phone) < 0,
+          "all items of the room are freed, including sold ones");
+    CHECK(rooms[1].is_active && count_room_items(keep_id) == 1 &&
+          find_item_by_id(camera) >= 0,
+          "other rooms and their items are untouched");
+
+    reset_output();
+    leave_room(1);
+    CHECK(strstr(output, "ERROR Not in a room") != NULL, "former member is no longer in a room");
+    reset_output();
+    list_rooms(0);
+    CHECK(strstr(output, "delroom") == NULL && strstr(output, "keeproom") != NULL,
+          "deleted room disappears from LIST_ROOMS");
+    reset_output();
+    buy_now(1, laptop);
+    CHECK(strstr(output, "ERROR Item not found") != NULL, "items of a deleted room cannot be used");
+
+    reset_output();
+    send_history(1);
+    CHECK(strstr(output, "Laptop") != NULL && strstr(output, "ROLE BUYER") != NULL,
+          "history of a sold item survives room deletion");
+    unlink(HISTORY_DB);
+
+    memset(rooms, 0, sizeof(rooms));
+    memset(items, 0, sizeof(items));
+    next_room_id = 1;
+    next_item_id = 1;
+    int previous_ids[MAX_ROOMS_PER_USER];
+    for (int i = 0; i < MAX_ROOMS_PER_USER; i++) {
+        char name[16];
+        snprintf(name, sizeof(name), "limit%d", i);
+        create_room(0, name);
+        previous_ids[i] = rooms[i].room_id;
+    }
+    reset_output();
+    create_room(0, "limitx");
+    CHECK(strstr(output, "Room creation limit reached") != NULL,
+          "owner cannot exceed the room limit");
+    reset_output();
+    delete_room(0, previous_ids[0]);
+    create_room(0, "limitx");
+    CHECK(strstr(output, "OK ROOM_CREATED") != NULL && count_owned_rooms(0) == MAX_ROOMS_PER_USER,
+          "deleting a room frees a slot under the room limit");
+    CHECK(rooms[0].room_id > previous_ids[MAX_ROOMS_PER_USER - 1],
+          "room IDs are never reused");
+
+    delete_room(0, rooms[find_room_by_name("limit1")].room_id);
+    reset_output();
+    create_room(0, "limit1");
+    CHECK(strstr(output, "OK ROOM_CREATED") != NULL && find_room_by_name("limit1") >= 0,
+          "the name of a deleted room can be used again");
+    int full_room = rooms[find_room_by_name("limitx")].room_id;
+    for (int i = 0; i < MAX_ITEMS_PER_ROOM; i++) {
+        char name[16];
+        snprintf(name, sizeof(name), "Item%d", i);
+        add_item(0, full_room, name, 1000, 5000);
+    }
+    reset_output();
+    add_item(0, full_room, "Extra", 1000, 5000);
+    CHECK(count_room_items(full_room) == MAX_ITEMS_PER_ROOM && count_active_items() == MAX_ITEMS_PER_ROOM &&
+          strstr(output, "Item limit reached") != NULL,
+          "room is full at 20 items");
+    delete_room(0, full_room);
+    CHECK(count_active_items() == 0, "deleting a full room frees every item slot");
+
+    setup();
+    clients[2].socket_fd = 102;
+    create_room(0, "promptroom");
+    room_id = rooms[0].room_id;
+    join_room(1, room_id);
+    reset_output();
+    run_command(0, "DELETE_ROOM");
+    CHECK(strstr(output, "Room ID:") != NULL && clients[0].input_state == DELETE_ROOM_ID,
+          "bare DELETE_ROOM prompts for the room ID");
+    reset_output();
+    run_command(0, "abc");
+    CHECK(strstr(output, "ERROR Invalid room ID") != NULL && strstr(output, "Room ID:") != NULL &&
+          clients[0].input_state == DELETE_ROOM_ID,
+          "DELETE_ROOM prompt rejects a non-numeric ID and asks again");
+    reset_output();
+    run_number(0, 999);
+    CHECK(strstr(output, "ERROR Room not found") != NULL && strstr(output, "Room ID:") != NULL &&
+          clients[0].input_state == DELETE_ROOM_ID,
+          "DELETE_ROOM prompt rejects an unknown ID and asks again");
+    reset_output();
+    run_number(0, room_id);
+    CHECK(strstr(output, "OK ROOM_DELETED") != NULL && !rooms[0].is_active &&
+          clients[0].input_state == INPUT_COMMAND && clients[1].current_room_id == -1,
+          "DELETE_ROOM prompt deletes the room and returns to command mode");
+
+    create_room(0, "oneline");
+    room_id = rooms[0].room_id;
+    reset_output();
+    run_command(1, "DELETE_ROOM");
+    run_number(1, room_id);
+    CHECK(strstr(output, "ERROR Not room owner") != NULL && rooms[0].is_active &&
+          clients[1].input_state == INPUT_COMMAND,
+          "non-owner via the prompt is rejected and the prompt ends");
+    reset_output();
+    run_command(2, "DELETE_ROOM");
+    CHECK(strstr(output, "ERROR Not logged in") != NULL && clients[2].input_state == INPUT_COMMAND,
+          "guest is not prompted for DELETE_ROOM");
+    reset_output();
+    run_command(0, "DELETE_ROOM x");
+    CHECK(strstr(output, "ERROR Invalid room ID") != NULL && rooms[0].is_active,
+          "one-line DELETE_ROOM rejects a non-numeric ID");
+    reset_output();
+    run_command(0, "DELETE_ROOM 1 2");
+    CHECK(strstr(output, "ERROR Invalid command or arguments") != NULL && rooms[0].is_active,
+          "DELETE_ROOM with too many arguments is rejected");
+    char line[32];
+    snprintf(line, sizeof(line), "DELETE_ROOM %d", room_id);
+    reset_output();
+    run_command(0, line);
+    CHECK(strstr(output, "OK ROOM_DELETED") != NULL && !rooms[0].is_active,
+          "one-line DELETE_ROOM deletes the room");
+    reset_output();
+    run_command(0, "HELP");
+    CHECK(strstr(output, "DELETE_ROOM") != NULL, "HELP lists DELETE_ROOM");
+}
+
 int main(void) {
     test_user_persistence();
     test_room_and_auction();
@@ -750,6 +938,7 @@ int main(void) {
     test_interactive_prompts();
     test_history();
     test_login_lockout();
+    test_delete_room();
     printf("\nAssertions: %d, Failures: %d\n", assertions, failures);
     return failures == 0 ? 0 : 1;
 }

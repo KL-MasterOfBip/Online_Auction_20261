@@ -260,6 +260,17 @@ void send_auction_status(int client_index, int room_id) {
     send_message(client->socket_fd, response);
 }
 
+int remove_room_items(int room_id) {
+    int removed = 0;
+    for (int i = 0; i < MAX_ITEMS; i++) {
+        if (items[i].is_active && items[i].room_id == room_id) {
+            memset(&items[i], 0, sizeof(items[i]));
+            removed++;
+        }
+    }
+    return removed;
+}
+
 void remove_item(int client_index, int item_id) {
     Client *client = &clients[client_index];
 

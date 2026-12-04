@@ -207,6 +207,7 @@ static void handle_room_input(int client_index, const char *input) {
         create_room(client_index, input);
     }
     else {
+        int deleting = client->input_state == DELETE_ROOM_ID;
         int room_id = parse_room_id(input);
         if (room_id < 0) {
             send_message(socket_fd, "ERROR Invalid room ID\n");
@@ -219,7 +220,12 @@ static void handle_room_input(int client_index, const char *input) {
             return;
         }
         client->input_state = INPUT_COMMAND;
-        join_room(client_index, room_id);
+        if (deleting) {
+            delete_room(client_index, room_id);
+        }
+        else {
+            join_room(client_index, room_id);
+        }
     }
 }
 
@@ -384,7 +390,8 @@ void handle_command(int client_index, char *command) {
         return;
     }
     if (clients[client_index].input_state == CREATE_ROOM_NAME ||
-        clients[client_index].input_state == JOIN_ROOM_ID) {
+        clients[client_index].input_state == JOIN_ROOM_ID ||
+        clients[client_index].input_state == DELETE_ROOM_ID) {
         handle_room_input(client_index, command);
         return;
     }
@@ -438,7 +445,7 @@ void handle_command(int client_index, char *command) {
     else if (strcmp(tokens[0], "HELP") == 0 && count == 1) {
         send_message(socket_fd,
             "OK Commands: HELP, PING, REGISTER, LOGIN, LOGOUT, "
-            "CREATE_ROOM, LIST_ROOMS, JOIN_ROOM, LEAVE_ROOM, CHANGE_PASSWORD, AUCTION_STATUS, "
+            "CREATE_ROOM, LIST_ROOMS, JOIN_ROOM, LEAVE_ROOM, DELETE_ROOM, CHANGE_PASSWORD, AUCTION_STATUS, "
             "ADD_ITEM, LIST_ITEMS, REMOVE_ITEM, START_AUCTION, NEXT_ITEM, STOP_AUCTION, BID, BUY_NOW, HISTORY, QUIT\n");
     }
     else if (strcmp(tokens[0], "HISTORY") == 0 && count == 1) {
@@ -484,9 +491,11 @@ void handle_command(int client_index, char *command) {
         send_message(socket_fd, "Current password:\n");
     }
     else if ((strcmp(tokens[0], "CREATE_ROOM") == 0 ||
-              strcmp(tokens[0], "JOIN_ROOM") == 0) && count == 1) {
+              strcmp(tokens[0], "JOIN_ROOM") == 0 ||
+              strcmp(tokens[0], "DELETE_ROOM") == 0) && count == 1) {
         Client *client = &clients[client_index];
         int creating = strcmp(tokens[0], "CREATE_ROOM") == 0;
+        int deleting = strcmp(tokens[0], "DELETE_ROOM") == 0;
         if (client->user_index < 0) {
             send_message(socket_fd, "ERROR Not logged in\n");
             return;
@@ -495,11 +504,16 @@ void handle_command(int client_index, char *command) {
             send_message(socket_fd, "ERROR Room creation limit reached (maximum 10 rooms)\n");
             return;
         }
-        if (!creating && client->current_room_id >= 0) {
+        if (!creating && !deleting && client->current_room_id >= 0) {
             send_message(socket_fd, "ERROR Already in a room\n");
             return;
         }
-        client->input_state = creating ? CREATE_ROOM_NAME : JOIN_ROOM_ID;
+        if (creating) {
+            client->input_state = CREATE_ROOM_NAME;
+        }
+        else {
+            client->input_state = deleting ? DELETE_ROOM_ID : JOIN_ROOM_ID;
+        }
         send_message(socket_fd, creating ? "Room name:\n" : "Room ID:\n");
     }
     else if (strcmp(tokens[0], "CREATE_ROOM") == 0 && count == 2) {
@@ -520,6 +534,14 @@ void handle_command(int client_index, char *command) {
         }
 
         join_room(client_index, (int)room_id);
+    }
+    else if (strcmp(tokens[0], "DELETE_ROOM") == 0 && count == 2) {
+        int room_id = parse_room_id(tokens[1]);
+        if (room_id < 0) {
+            send_message(socket_fd, "ERROR Invalid room ID\n");
+            return;
+        }
+        delete_room(client_index, room_id);
     }
     else if (strcmp(tokens[0], "LEAVE_ROOM") == 0 && count == 1) {
         leave_room(client_index);
@@ -692,6 +714,7 @@ void handle_command(int client_index, char *command) {
              strcmp(tokens[0], "CREATE_ROOM") == 0 ||
              strcmp(tokens[0], "LIST_ROOMS") == 0 ||
              strcmp(tokens[0], "JOIN_ROOM") == 0 ||
+             strcmp(tokens[0], "DELETE_ROOM") == 0 ||
              strcmp(tokens[0], "LEAVE_ROOM") == 0 ||
              strcmp(tokens[0], "ADD_ITEM") == 0 ||
              strcmp(tokens[0], "LIST_ITEMS") == 0 ||

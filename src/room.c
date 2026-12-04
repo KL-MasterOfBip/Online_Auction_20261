@@ -207,6 +207,62 @@ void leave_room(int client_index) {
     send_message(client->socket_fd, "OK LEFT_ROOM\n");
 }
 
+void delete_room(int client_index, int room_id) {
+    Client *client = &clients[client_index];
+
+    if (client->user_index < 0) {
+        send_message(client->socket_fd, "ERROR Not logged in\n");
+        return;
+    }
+
+    int room_index = find_room_by_id(room_id);
+    if (room_index < 0) {
+        send_message(client->socket_fd, "ERROR Room not found\n");
+        return;
+    }
+
+    if (!is_room_owner(client->user_index, room_index)) {
+        send_message(client->socket_fd, "ERROR Not room owner\n");
+        return;
+    }
+
+    if (rooms[room_index].current_item_id != 0) {
+        send_message(client->socket_fd,
+                     "ERROR Auction in progress. Use STOP_AUCTION first\n");
+        return;
+    }
+
+    char room_name[ROOM_NAME_SIZE];
+    snprintf(room_name, sizeof(room_name), "%s", rooms[room_index].room_name);
+
+    char event[128];
+    snprintf(event, sizeof(event), "EVENT ROOM_DELETED %d %s\n", room_id, room_name);
+
+    int members = 0;
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        if (clients[i].socket_fd < 0 || clients[i].current_room_id != room_id) {
+            continue;
+        }
+        if (i != client_index) {
+            send_message(clients[i].socket_fd, event);
+        }
+        clients[i].current_room_id = -1;
+        clients[i].pending_stop_item_id = 0;
+        members++;
+    }
+
+    int removed_items = remove_room_items(room_id);
+    memset(&rooms[room_index], 0, sizeof(rooms[room_index]));
+
+    log_event("ROOM_DELETED id=%d name=%s owner=%s members=%d items=%d",
+              room_id, room_name, users[client->user_index].username,
+              members, removed_items);
+
+    char response[64];
+    snprintf(response, sizeof(response), "OK ROOM_DELETED ID: %d\n", room_id);
+    send_message(client->socket_fd, response);
+}
+
 void broadcast_to_room(int room_id, const char *message, int except_client_index) {
     for (int i = 0; i < MAX_CLIENTS; i++) {
         if (i == except_client_index || clients[i].socket_fd < 0) {
