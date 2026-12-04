@@ -276,6 +276,60 @@ static void handle_item_input(int client_index, const char *input) {
     }
 }
 
+static void handle_item_id_input(int client_index, const char *input) {
+    Client *client = &clients[client_index];
+    int socket_fd = client->socket_fd;
+    InputState state = client->input_state;
+
+    if (client->user_index < 0) {
+        client->input_state = INPUT_COMMAND;
+        client->pending_item_id = 0;
+        send_message(socket_fd, "ERROR Not logged in\n");
+        return;
+    }
+
+    if (state == BID_PRICE) {
+        long long price = parse_price(input);
+        if (price < 0) {
+            send_message(socket_fd, "ERROR Invalid price\n");
+            send_message(socket_fd, "Price:\n");
+            return;
+        }
+        int item_id = client->pending_item_id;
+        client->input_state = INPUT_COMMAND;
+        client->pending_item_id = 0;
+        place_bid(client_index, item_id, price);
+        return;
+    }
+
+    int item_id = parse_item_id(input);
+    if (item_id < 0) {
+        send_message(socket_fd, "ERROR Invalid item ID\n");
+        send_message(socket_fd, "Item ID:\n");
+        return;
+    }
+    if (find_item_by_id(item_id) < 0) {
+        send_message(socket_fd, "ERROR Item not found\n");
+        send_message(socket_fd, "Item ID:\n");
+        return;
+    }
+
+    if (state == BID_ITEM_ID) {
+        client->pending_item_id = item_id;
+        client->input_state = BID_PRICE;
+        send_message(socket_fd, "Price:\n");
+        return;
+    }
+
+    client->input_state = INPUT_COMMAND;
+    if (state == REMOVE_ITEM_ID) {
+        remove_item(client_index, item_id);
+    }
+    else {
+        buy_now(client_index, item_id);
+    }
+}
+
 static void handle_auction_selection(int client_index, char *tokens[], int count) {
     int socket_fd = clients[client_index].socket_fd;
     if (count == 0 || count > MAX_ITEMS_PER_ROOM) {
@@ -337,6 +391,13 @@ void handle_command(int client_index, char *command) {
         clients[client_index].input_state == ADD_ITEM_START_PRICE ||
         clients[client_index].input_state == ADD_ITEM_BUY_NOW_PRICE) {
         handle_item_input(client_index, command);
+        return;
+    }
+    if (clients[client_index].input_state == REMOVE_ITEM_ID ||
+        clients[client_index].input_state == BID_ITEM_ID ||
+        clients[client_index].input_state == BID_PRICE ||
+        clients[client_index].input_state == BUY_NOW_ITEM_ID) {
+        handle_item_id_input(client_index, command);
         return;
     }
     if (clients[client_index].input_state != INPUT_COMMAND) {
@@ -525,6 +586,23 @@ void handle_command(int client_index, char *command) {
             return;
         }
         send_auction_status(client_index, room_id);
+    }
+    else if ((strcmp(tokens[0], "REMOVE_ITEM") == 0 ||
+              strcmp(tokens[0], "BID") == 0 ||
+              strcmp(tokens[0], "BUY_NOW") == 0) && count == 1) {
+        if (!require_login(client_index)) {
+            return;
+        }
+        if (strcmp(tokens[0], "REMOVE_ITEM") == 0) {
+            clients[client_index].input_state = REMOVE_ITEM_ID;
+        }
+        else if (strcmp(tokens[0], "BID") == 0) {
+            clients[client_index].input_state = BID_ITEM_ID;
+        }
+        else {
+            clients[client_index].input_state = BUY_NOW_ITEM_ID;
+        }
+        send_message(socket_fd, "Item ID:\n");
     }
     else if (strcmp(tokens[0], "REMOVE_ITEM") == 0 && count == 2) {
         if (!require_login(client_index)) {

@@ -43,7 +43,11 @@ typedef enum {
     START_AUCTION_ITEMS,
     STOP_AUCTION_CONFIRM,
     CHANGE_PASSWORD_CURRENT,
-    CHANGE_PASSWORD_NEW
+    CHANGE_PASSWORD_NEW,
+    REMOVE_ITEM_ID,
+    BID_ITEM_ID,
+    BID_PRICE,
+    BUY_NOW_ITEM_ID
 } InputState;
 
 typedef struct {
@@ -59,6 +63,7 @@ typedef struct {
     int slow_drop_logged;
     char pending_item_name[ITEM_NAME_SIZE];
     long long pending_start_price;
+    int pending_item_id;
 } Client;
 
 typedef struct {
