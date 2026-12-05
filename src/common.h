@@ -119,6 +119,7 @@ extern int next_item_id;
 
 /* Ham gui du lieu duoc dinh nghia trong server.c */
 int send_all(int socket_fd, const char *data, int length);
+int parse_port(const char *text);
 int send_message(int socket_fd, const char *message);
 
 #endif
