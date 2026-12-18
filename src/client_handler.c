@@ -8,6 +8,7 @@
 #include "user.h"
 #include "room.h"
 #include "item.h"
+#include "history.h"
 #include "logger.h"
 
 static int split_tokens(char *command, char *tokens[], int max_tokens) {
@@ -206,6 +207,7 @@ static void handle_room_input(int client_index, const char *input) {
         create_room(client_index, input);
     }
     else {
+        int deleting = client->input_state == DELETE_ROOM_ID;
         int room_id = parse_room_id(input);
         if (room_id < 0) {
             send_message(socket_fd, "ERROR Invalid room ID\n");
@@ -218,7 +220,12 @@ static void handle_room_input(int client_index, const char *input) {
             return;
         }
         client->input_state = INPUT_COMMAND;
-        join_room(client_index, room_id);
+        if (deleting) {
+            delete_room(client_index, room_id);
+        }
+        else {
+            join_room(client_index, room_id);
+        }
     }
 }
 
@@ -276,6 +283,60 @@ static void handle_item_input(int client_index, const char *input) {
     }
 }
 
+static void handle_item_id_input(int client_index, const char *input) {
+    Client *client = &clients[client_index];
+    int socket_fd = client->socket_fd;
+    InputState state = client->input_state;
+
+    if (client->user_index < 0) {
+        client->input_state = INPUT_COMMAND;
+        client->pending_item_id = 0;
+        send_message(socket_fd, "ERROR Not logged in\n");
+        return;
+    }
+
+    if (state == BID_PRICE) {
+        long long price = parse_price(input);
+        if (price < 0) {
+            send_message(socket_fd, "ERROR Invalid price\n");
+            send_message(socket_fd, "Price:\n");
+            return;
+        }
+        int item_id = client->pending_item_id;
+        client->input_state = INPUT_COMMAND;
+        client->pending_item_id = 0;
+        place_bid(client_index, item_id, price);
+        return;
+    }
+
+    int item_id = parse_item_id(input);
+    if (item_id < 0) {
+        send_message(socket_fd, "ERROR Invalid item ID\n");
+        send_message(socket_fd, "Item ID:\n");
+        return;
+    }
+    if (find_item_by_id(item_id) < 0) {
+        send_message(socket_fd, "ERROR Item not found\n");
+        send_message(socket_fd, "Item ID:\n");
+        return;
+    }
+
+    if (state == BID_ITEM_ID) {
+        client->pending_item_id = item_id;
+        client->input_state = BID_PRICE;
+        send_message(socket_fd, "Price:\n");
+        return;
+    }
+
+    client->input_state = INPUT_COMMAND;
+    if (state == REMOVE_ITEM_ID) {
+        remove_item(client_index, item_id);
+    }
+    else {
+        buy_now(client_index, item_id);
+    }
+}
+
 static void handle_auction_selection(int client_index, char *tokens[], int count) {
     int socket_fd = clients[client_index].socket_fd;
     if (count == 0 || count > MAX_ITEMS_PER_ROOM) {
@@ -330,7 +391,8 @@ void handle_command(int client_index, char *command) {
         return;
     }
     if (clients[client_index].input_state == CREATE_ROOM_NAME ||
-        clients[client_index].input_state == JOIN_ROOM_ID) {
+        clients[client_index].input_state == JOIN_ROOM_ID ||
+        clients[client_index].input_state == DELETE_ROOM_ID) {
         handle_room_input(client_index, command);
         return;
     }
@@ -338,6 +400,13 @@ void handle_command(int client_index, char *command) {
         clients[client_index].input_state == ADD_ITEM_START_PRICE ||
         clients[client_index].input_state == ADD_ITEM_BUY_NOW_PRICE) {
         handle_item_input(client_index, command);
+        return;
+    }
+    if (clients[client_index].input_state == REMOVE_ITEM_ID ||
+        clients[client_index].input_state == BID_ITEM_ID ||
+        clients[client_index].input_state == BID_PRICE ||
+        clients[client_index].input_state == BUY_NOW_ITEM_ID) {
+        handle_item_id_input(client_index, command);
         return;
     }
     if (clients[client_index].input_state != INPUT_COMMAND) {
@@ -377,8 +446,14 @@ void handle_command(int client_index, char *command) {
     else if (strcmp(tokens[0], "HELP") == 0 && count == 1) {
         send_message(socket_fd,
             "OK Commands: HELP, PING, REGISTER, LOGIN, LOGOUT, "
-            "CREATE_ROOM, LIST_ROOMS, JOIN_ROOM, LEAVE_ROOM, CHANGE_PASSWORD, AUCTION_STATUS, "
-            "ADD_ITEM, LIST_ITEMS, REMOVE_ITEM, START_AUCTION, NEXT_ITEM, STOP_AUCTION, BID, BUY_NOW, QUIT\n");
+            "CREATE_ROOM, LIST_ROOMS, JOIN_ROOM, LEAVE_ROOM, DELETE_ROOM, CHANGE_PASSWORD, AUCTION_STATUS, "
+            "ADD_ITEM, LIST_ITEMS, REMOVE_ITEM, START_AUCTION, NEXT_ITEM, STOP_AUCTION, BID, BUY_NOW, HISTORY, QUIT\n");
+    }
+    else if (strcmp(tokens[0], "HISTORY") == 0 && count == 1) {
+        if (!require_login(client_index)) {
+            return;
+        }
+        send_history(client_index);
     }
     else if (strcmp(tokens[0], "REGISTER") == 0 && count == 3) {
         size_t username_length = strlen(tokens[1]);
@@ -417,9 +492,11 @@ void handle_command(int client_index, char *command) {
         send_message(socket_fd, "Current password:\n");
     }
     else if ((strcmp(tokens[0], "CREATE_ROOM") == 0 ||
-              strcmp(tokens[0], "JOIN_ROOM") == 0) && count == 1) {
+              strcmp(tokens[0], "JOIN_ROOM") == 0 ||
+              strcmp(tokens[0], "DELETE_ROOM") == 0) && count == 1) {
         Client *client = &clients[client_index];
         int creating = strcmp(tokens[0], "CREATE_ROOM") == 0;
+        int deleting = strcmp(tokens[0], "DELETE_ROOM") == 0;
         if (client->user_index < 0) {
             send_message(socket_fd, "ERROR Not logged in\n");
             return;
@@ -428,11 +505,16 @@ void handle_command(int client_index, char *command) {
             send_message(socket_fd, "ERROR Room creation limit reached (maximum 10 rooms)\n");
             return;
         }
-        if (!creating && client->current_room_id >= 0) {
+        if (!creating && !deleting && client->current_room_id >= 0) {
             send_message(socket_fd, "ERROR Already in a room\n");
             return;
         }
-        client->input_state = creating ? CREATE_ROOM_NAME : JOIN_ROOM_ID;
+        if (creating) {
+            client->input_state = CREATE_ROOM_NAME;
+        }
+        else {
+            client->input_state = deleting ? DELETE_ROOM_ID : JOIN_ROOM_ID;
+        }
         send_message(socket_fd, creating ? "Room name:\n" : "Room ID:\n");
     }
     else if (strcmp(tokens[0], "CREATE_ROOM") == 0 && count == 2) {
@@ -453,6 +535,14 @@ void handle_command(int client_index, char *command) {
         }
 
         join_room(client_index, (int)room_id);
+    }
+    else if (strcmp(tokens[0], "DELETE_ROOM") == 0 && count == 2) {
+        int room_id = parse_room_id(tokens[1]);
+        if (room_id < 0) {
+            send_message(socket_fd, "ERROR Invalid room ID\n");
+            return;
+        }
+        delete_room(client_index, room_id);
     }
     else if (strcmp(tokens[0], "LEAVE_ROOM") == 0 && count == 1) {
         leave_room(client_index);
@@ -526,6 +616,23 @@ void handle_command(int client_index, char *command) {
             return;
         }
         send_auction_status(client_index, room_id);
+    }
+    else if ((strcmp(tokens[0], "REMOVE_ITEM") == 0 ||
+              strcmp(tokens[0], "BID") == 0 ||
+              strcmp(tokens[0], "BUY_NOW") == 0) && count == 1) {
+        if (!require_login(client_index)) {
+            return;
+        }
+        if (strcmp(tokens[0], "REMOVE_ITEM") == 0) {
+            clients[client_index].input_state = REMOVE_ITEM_ID;
+        }
+        else if (strcmp(tokens[0], "BID") == 0) {
+            clients[client_index].input_state = BID_ITEM_ID;
+        }
+        else {
+            clients[client_index].input_state = BUY_NOW_ITEM_ID;
+        }
+        send_message(socket_fd, "Item ID:\n");
     }
     else if (strcmp(tokens[0], "REMOVE_ITEM") == 0 && count == 2) {
         if (!require_login(client_index)) {
@@ -608,6 +715,7 @@ void handle_command(int client_index, char *command) {
              strcmp(tokens[0], "CREATE_ROOM") == 0 ||
              strcmp(tokens[0], "LIST_ROOMS") == 0 ||
              strcmp(tokens[0], "JOIN_ROOM") == 0 ||
+             strcmp(tokens[0], "DELETE_ROOM") == 0 ||
              strcmp(tokens[0], "LEAVE_ROOM") == 0 ||
              strcmp(tokens[0], "ADD_ITEM") == 0 ||
              strcmp(tokens[0], "LIST_ITEMS") == 0 ||
@@ -616,6 +724,7 @@ void handle_command(int client_index, char *command) {
              strcmp(tokens[0], "STOP_AUCTION") == 0 ||
              strcmp(tokens[0], "BID") == 0 ||
              strcmp(tokens[0], "BUY_NOW") == 0 ||
+             strcmp(tokens[0], "HISTORY") == 0 ||
              strcmp(tokens[0], "QUIT") == 0) {
         send_message(socket_fd, "ERROR Invalid command or arguments\n");
     }

@@ -35,13 +35,18 @@ typedef enum {
     LOGIN_PASSWORD,
     CREATE_ROOM_NAME,
     JOIN_ROOM_ID,
+    DELETE_ROOM_ID,
     ADD_ITEM_NAME,
     ADD_ITEM_START_PRICE,
     ADD_ITEM_BUY_NOW_PRICE,
     START_AUCTION_ITEMS,
     STOP_AUCTION_CONFIRM,
     CHANGE_PASSWORD_CURRENT,
-    CHANGE_PASSWORD_NEW
+    CHANGE_PASSWORD_NEW,
+    REMOVE_ITEM_ID,
+    BID_ITEM_ID,
+    BID_PRICE,
+    BUY_NOW_ITEM_ID
 } InputState;
 
 typedef struct {
@@ -57,6 +62,7 @@ typedef struct {
     int slow_drop_logged;
     char pending_item_name[ITEM_NAME_SIZE];
     long long pending_start_price;
+    int pending_item_id;
 } Client;
 
 typedef struct {
@@ -64,6 +70,8 @@ typedef struct {
     char password[PASSWORD_SIZE];
     int is_logged_in;
     int client_fd;
+    int failed_logins;
+    long long locked_until_ms;
 } User;
 
 typedef struct {
@@ -109,6 +117,7 @@ extern int next_item_id;
 
 /* Ham gui du lieu duoc dinh nghia trong server.c */
 int send_all(int socket_fd, const char *data, int length);
+int parse_port(const char *text);
 int send_message(int socket_fd, const char *message);
 
 #endif

@@ -8,6 +8,7 @@
 int find_item_by_id(int item_id);
 const char *item_status_name(ItemStatus status);
 int count_room_items(int room_id);
+int remove_room_items(int room_id);
 void add_item(int client_index,
               int room_id,
               const char *name,

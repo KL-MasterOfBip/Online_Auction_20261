@@ -76,6 +76,8 @@ int display_response(char *line) {
                       strcmp(line, "Item name:") == 0 ||
                       strcmp(line, "Start price:") == 0 ||
                       strcmp(line, "Buy now price:") == 0 ||
+                      strcmp(line, "Item ID:") == 0 ||
+                      strcmp(line, "Price:") == 0 ||
                       strcmp(line, "Item IDs (f for all pending items):") == 0 ||
                       strcmp(line, "Stop auction? (y/n):") == 0;
     if (password_prompt && hide_password() < 0) {

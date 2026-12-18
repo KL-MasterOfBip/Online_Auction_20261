@@ -18,7 +18,7 @@ class PollTests(unittest.TestCase):
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', 0))
             self.port = probe.getsockname()[1]
-        sources = sorted(p for p in SRC.glob('*.c') if p.name != 'client.c')
+        sources = sorted(p for p in SRC.glob('*.c') if p.name not in ('client.c', 'test_core.c'))
         subprocess.run(['gcc', '-std=c11', '-Wall', '-Wextra', f'-DPORT={self.port}',
                         '-DBID_IDLE_MS=200', '-DBID_CALL_INTERVAL_MS=100',
                         '-DAUCTION_STOP_MS=800', '-DCLIENT_IDLE_TIMEOUT_MS=2800',

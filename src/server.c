@@ -85,6 +85,7 @@ static void reset_client(int index) {
     client->slow_drop_logged = 0;
     memset(client->pending_item_name, 0, sizeof(client->pending_item_name));
     client->pending_start_price = 0;
+    client->pending_item_id = 0;
 }
 
 static void close_client(int index) {
@@ -207,10 +208,41 @@ static void read_client(int i) {
     }
 }
 
-int main(void) {
+int parse_port(const char *text) {
+    if (text == NULL || text[0] == '\0') {
+        return -1;
+    }
+    long value = 0;
+    for (const char *p = text; *p != '\0'; p++) {
+        if (*p < '0' || *p > '9') {
+            return -1;
+        }
+        value = value * 10 + (*p - '0');
+        if (value > 65535) {
+            return -1;
+        }
+    }
+    return value >= 1 ? (int)value : -1;
+}
+
+int main(int argc, char *argv[]) {
     int server_fd;
     int option = 1;
+    int port = PORT;
     struct sockaddr_in server_address;
+
+    if (argc > 2) {
+        fprintf(stderr, "Usage: %s [port]\n", argv[0]);
+        return 1;
+    }
+    if (argc == 2) {
+        port = parse_port(argv[1]);
+        if (port < 0) {
+            fprintf(stderr, "Invalid port: %s (expected 1-65535)\n", argv[1]);
+            fprintf(stderr, "Usage: %s [port]\n", argv[0]);
+            return 1;
+        }
+    }
 
     signal(SIGPIPE, SIG_IGN);
 
@@ -240,7 +272,7 @@ int main(void) {
     memset(&server_address, 0, sizeof(server_address));
     server_address.sin_family = AF_INET;
     server_address.sin_addr.s_addr = INADDR_ANY;
-    server_address.sin_port = htons(PORT);
+    server_address.sin_port = htons((uint16_t)port);
 
     if (bind(server_fd, (struct sockaddr *)&server_address, sizeof(server_address)) < 0) {
         perror("bind");
@@ -254,8 +286,8 @@ int main(void) {
         return 1;
     }
 
-    printf("Auction server is running on port %d\n", PORT);
-    log_event("SERVER_START port=%d", PORT);
+    printf("Auction server is running on port %d\n", port);
+    log_event("SERVER_START port=%d", port);
 
     struct pollfd fds[MAX_CLIENTS + 1];
     fds[0].fd = server_fd;

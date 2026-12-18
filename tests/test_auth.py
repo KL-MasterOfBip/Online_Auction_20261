@@ -24,7 +24,7 @@ class AuthTests(unittest.TestCase):
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', 0))
             cls.port = probe.getsockname()[1]
-        server_sources = sorted(p for p in (ROOT / 'src').glob('*.c') if p.name != 'client.c')
+        server_sources = sorted(p for p in (ROOT / 'src').glob('*.c') if p.name not in ('client.c', 'test_core.c'))
         for name, sources in [('server', server_sources), ('client', [ROOT / 'src/client.c'])]:
             subprocess.run(['gcc', '-std=c11', '-Wall', '-Wextra', '-Wpedantic',
                             f'-DPORT={cls.port}', *sources,

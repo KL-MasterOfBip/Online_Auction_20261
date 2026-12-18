@@ -5,6 +5,7 @@
 #include "common.h"
 #include "item.h"
 #include "room.h"
+#include "history.h"
 #include "logger.h"
 
 #ifndef BID_IDLE_MS
@@ -259,6 +260,17 @@ void send_auction_status(int client_index, int room_id) {
     send_message(client->socket_fd, response);
 }
 
+int remove_room_items(int room_id) {
+    int removed = 0;
+    for (int i = 0; i < MAX_ITEMS; i++) {
+        if (items[i].is_active && items[i].room_id == room_id) {
+            memset(&items[i], 0, sizeof(items[i]));
+            removed++;
+        }
+    }
+    return removed;
+}
+
 void remove_item(int client_index, int item_id) {
     Client *client = &clients[client_index];
 
@@ -416,6 +428,21 @@ void start_auction(int client_index, int room_id, const int *item_ids, int count
     broadcast_to_room(room_id, message, client_index);
 }
 
+static void record_result(const AuctionItem *item, const char *result,
+                          const char *winner, long long price) {
+    int room_index = find_room_by_id(item->room_id);
+    if (room_index < 0) {
+        log_event("HISTORY_SKIPPED room_id=%d item_id=%d result=%s",
+                  item->room_id, item->item_id, result);
+        return;
+    }
+    if (history_record(rooms[room_index].owner, item->room_id, item->item_id,
+                       item->name, result, winner, price) < 0) {
+        log_event("HISTORY_WRITE_FAILED room_id=%d item_id=%d result=%s",
+                  item->room_id, item->item_id, result);
+    }
+}
+
 // Chuyen sang mon tiep theo trong danh sach chu phong da chon.
 void next_item(int client_index, int room_id) {
     Client *client = &clients[client_index];
@@ -466,6 +493,7 @@ void next_item(int client_index, int room_id) {
         current->status = ITEM_ENDED;
         log_event("AUCTION_ITEM_ENDED room_id=%d item_id=%d name=%s result=NO_SALE",
                   room_id, current->item_id, current->name);
+        record_result(current, "NO_SALE", NULL, 0);
         snprintf(message, sizeof(message), "EVENT ITEM_ENDED %d %s NO_SALE\n",
                  current->item_id, current->name);
         broadcast_to_room(room_id, message, client_index);
@@ -638,6 +666,7 @@ static void complete_buy_now(int client_index, AuctionItem *item) {
     const char *buyer = users[client->user_index].username;
     log_event("AUCTION_ITEM_ENDED room_id=%d item_id=%d name=%s result=SOLD buyer=%s price=%lld method=BUY_NOW",
               item->room_id, item->item_id, item->name, buyer, item->buy_now_price);
+    record_result(item, "SOLD", buyer, item->buy_now_price);
 
     char message[256];
     snprintf(message, sizeof(message), "OK BUY_NOW %d PRICE %lld\n",
@@ -727,13 +756,21 @@ void buy_now(int client_index, int item_id) {
         send_message(socket_fd, "ERROR Not logged in\n");
         return;
     }
+    int room_index;
     AuctionItem *item = find_item_for_buyer(client_index, item_id,
-                                           "ERROR Cannot buy own item\n", NULL);
+                                           "ERROR Cannot buy own item\n", &room_index);
     if (item == NULL) {
         return;
     }
     if (item->status == ITEM_ENDED) {
         send_message(socket_fd, "ERROR Item is no longer available\n");
+        return;
+    }
+    if (item->status != ITEM_AUCTIONING ||
+        rooms[room_index].current_item_id != item_id) {
+        log_event("BUY_NOW_REJECTED username=%s item_id=%d reason=NOT_AUCTIONING",
+                  users[client->user_index].username, item_id);
+        send_message(socket_fd, "ERROR Item is not being auctioned\n");
         return;
     }
 
@@ -783,6 +820,7 @@ long long process_auction_timers(void) {
                 broadcast_to_room(item->room_id, message, -1);
                 log_event("AUCTION_ITEM_ENDED room_id=%d item_id=%d name=%s result=SOLD winner=%s price=%lld",
                           item->room_id, item->item_id, item->name, winner, item->current_price);
+                record_result(item, "SOLD", winner, item->current_price);
             }
             else {
                 broadcast_to_room(item->room_id, message, -1);
