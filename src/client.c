@@ -7,7 +7,7 @@
 #include <signal.h>
 #include <termios.h>
 #include <sys/socket.h>
-#include <sys/select.h>
+#include <poll.h>
 #include <arpa/inet.h>
 
 #define SERVER_IP "127.0.0.1"
@@ -130,11 +130,6 @@ int main(int argc, char *argv[]) {
         perror("socket");
         return 1;
     }
-    if (client >= FD_SETSIZE) {
-        fprintf(stderr, "Socket descriptor exceeds select limit\n");
-        close(client);
-        return 1;
-    }
     // Khai bao dia chi server.
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
@@ -152,31 +147,28 @@ int main(int argc, char *argv[]) {
         return 1;
     }
 
-    // Chuan bi buffer va theo doi ban phim cung socket bang select().
-    fd_set fdread;
+    // Theo doi ban phim va socket de nhan su kien ngay ca khi chua go lenh.
+    struct pollfd fds[2];
+    fds[0].fd = STDIN_FILENO;
+    fds[0].events = POLLIN;
+    fds[1].fd = client;
+    fds[1].events = POLLIN;
+
     char response[BUFFER_SIZE];
     size_t response_length = 0;
-    int stdin_open = 1;
     int result = 0;
     while (!interrupted) {
-        // select() thay doi fd_set, can khoi tao lai sau moi vong lap.
-        FD_ZERO(&fdread);
-        FD_SET(client, &fdread);
-        if (stdin_open) {
-            FD_SET(STDIN_FILENO, &fdread);
-        }
-        // Cho du lieu tu server hoac ban phim.
-        int ready = select(client + 1, &fdread, NULL, NULL, NULL);
+        int ready = poll(fds, 2, -1);
         if (ready < 0) {
             if (errno == EINTR) {
                 continue;
             }
-            perror("select");
+            perror("poll");
             result = 1;
             break;
         }
         // Nhan tu server truoc de hien prompt va an password kip thoi.
-        if (FD_ISSET(client, &fdread)) {
+        if (fds[1].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL)) {
             char incoming[BUFFER_SIZE];
             ssize_t received = recv(client, incoming, sizeof(incoming), 0);
             if (received < 0 && errno == EINTR) {
@@ -214,9 +206,9 @@ int main(int argc, char *argv[]) {
         }
 
         // Doc ban phim va gui du lieu den server.
-        if (!interrupted && stdin_open && FD_ISSET(STDIN_FILENO, &fdread)) {
+        if (!interrupted && (fds[0].revents & (POLLIN | POLLHUP | POLLERR | POLLNVAL))) {
             char input[BUFFER_SIZE];
-            // Dung read() de khong co buffer stdin doc truoc du lieu cua select().
+            // Dung read() de khong co buffer stdin doc truoc du lieu cua poll().
             ssize_t length = read(STDIN_FILENO, input, sizeof(input));
             if (length < 0 && errno == EINTR) {
                 continue;
@@ -231,7 +223,7 @@ int main(int argc, char *argv[]) {
                 }
                 // Ctrl+D: ngung gui, tiep tuc nhan phan hoi con lai.
                 shutdown(client, SHUT_WR);
-                stdin_open = 0;
+                fds[0].fd = -1;
             }
             else {
                 int sent = send_all(client, input, (size_t)length);

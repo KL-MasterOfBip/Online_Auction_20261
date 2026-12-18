@@ -77,6 +77,7 @@ int load_users(void) {
     return 0;
 }
 
+// Ghi vao file tam, chi thay users.db khi ghi thanh cong.
 int save_users(void) {
     FILE *file = fopen(USERS_DB_TMP, "w");
     if (file == NULL) return -1;

@@ -24,9 +24,10 @@ class AuthTests(unittest.TestCase):
         with socket.socket() as probe:
             probe.bind(('127.0.0.1', 0))
             cls.port = probe.getsockname()[1]
-        for name in ('server', 'client'):
+        server_sources = sorted(p for p in (ROOT / 'src').glob('*.c') if p.name != 'client.c')
+        for name, sources in [('server', server_sources), ('client', [ROOT / 'src/client.c'])]:
             subprocess.run(['gcc', '-std=c11', '-Wall', '-Wextra', '-Wpedantic',
-                            f'-DPORT={cls.port}', str(ROOT / 'src' / f'{name}.c'),
+                            f'-DPORT={cls.port}', *sources,
                             '-o', str(cls.work / name)], check=True)
         cls.server = subprocess.Popen([str(cls.work / 'server')], cwd=cls.work,
                                       stdout=subprocess.DEVNULL, stderr=subprocess.PIPE)
@@ -174,6 +175,7 @@ class AuthTests(unittest.TestCase):
         self.assertEqual(self.send(peer, '2147483647'), 'ERROR Room not found')
         self.assertEqual(peer[1].readline(), b'Room ID:\n')
         self.assertEqual(self.send(peer, room_id), 'OK JOINED_ROOM ' + room)
+        self.assertEqual(peer[1].readline(), b'AUCTION_STATUS NO_ACTIVE_ITEM\n')
         self.assertEqual(self.send(peer, 'JOIN_ROOM'), 'ERROR Already in a room')
         self.assertEqual(self.send(peer, 'LEAVE_ROOM'), 'OK LEFT_ROOM')
         self.assertEqual(self.send(peer, 'JOIN_ROOM ' + room_id), 'OK JOINED_ROOM ' + room)
@@ -257,8 +259,10 @@ class AuthTests(unittest.TestCase):
     def read_until(self, fd, needle):
         output = b''
         deadline = time.monotonic() + 3
+        poller = select.poll()
+        poller.register(fd, select.POLLIN)
         while needle not in output and time.monotonic() < deadline:
-            if select.select([fd], [], [], .1)[0]:
+            if poller.poll(100):
                 try:
                     chunk = os.read(fd, 4096)
                 except OSError:

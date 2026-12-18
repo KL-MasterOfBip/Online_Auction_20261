@@ -9,7 +9,8 @@
 #include <time.h>
 #include <sys/types.h>
 #include <sys/socket.h>
-#include <sys/select.h>
+#include <poll.h>
+#include <limits.h>
 #include <netinet/in.h>
 #include <arpa/inet.h>
 #include "common.h"
@@ -34,6 +35,7 @@ static long long server_monotonic_ms(void) {
     return (long long)now.tv_sec * 1000 + now.tv_nsec / 1000000;
 }
 
+// Gui du du lieu, ngat client qua cham de tranh chan cac phong khac.
 int send_all(int socket_fd, const char *data, int length) {
     int total = 0;
     while (total < length) {
@@ -128,6 +130,83 @@ static void process_client_timeouts(long long now_ms) {
     }
 }
 
+// Nhan ket noi moi va gan vao o client con trong.
+static void accept_client(int server_fd) {
+    int client_fd = accept(server_fd, NULL, NULL);
+    if (client_fd < 0) {
+        if (errno != EINTR) perror("accept");
+        return;
+    }
+
+    for (int i = 0; i < MAX_CLIENTS; i++) {
+        if (clients[i].socket_fd >= 0) continue;
+        reset_client(i);
+        clients[i].socket_fd = client_fd;
+        clients[i].last_activity_ms = server_monotonic_ms();
+        send_message(client_fd, "OK Connected to auction server\n");
+        printf("Client connected: %d\n", client_fd);
+        log_event("CLIENT_CONNECTED fd=%d", client_fd);
+        return;
+    }
+    send_message(client_fd, "ERROR Server is full\n");
+    close(client_fd);
+}
+
+// Ghep byte TCP thanh tung dong lenh, giu lai dong chua nhan du.
+static void read_client(int i) {
+    int client_fd = clients[i].socket_fd;
+    char incoming[BUFFER_SIZE];
+    int received = (int)recv(client_fd, incoming, sizeof(incoming), MSG_DONTWAIT);
+    if (received < 0 && (errno == EINTR || errno == EAGAIN || errno == EWOULDBLOCK)) {
+        return;
+    }
+
+    if (received > 0) {
+        clients[i].last_activity_ms = server_monotonic_ms();
+    }
+
+    if (received <= 0) {
+        printf("Client disconnected: %d\n", client_fd);
+        close_client(i);
+        return;
+    }
+
+    for (int j = 0; j < received; j++) {
+        char ch = incoming[j];
+
+        if (ch == '\n') {
+            clients[i].buffer[clients[i].length] = '\0';
+            /* Chi QUIT dung cu phap o che do lenh moi dong ket noi. */
+            char *line = clients[i].buffer;
+            while (isspace((unsigned char)*line)) {
+                line++;
+            }
+            int should_close = clients[i].input_state == INPUT_COMMAND &&
+                strncmp(line, "QUIT", 4) == 0 &&
+                strspn(line + 4, " \t\r\v\f") == strlen(line + 4);
+            /* Xu ly moc het han truoc ca khi socket lien tuc co lenh. */
+            process_auction_timers();
+            handle_command(i, clients[i].buffer);
+            memset(clients[i].buffer, 0, sizeof(clients[i].buffer));
+
+            clients[i].length = 0;
+
+            if (should_close) {
+                close_client(i);
+                break;
+            }
+        }
+        else if (clients[i].length < BUFFER_SIZE - 1) {
+            clients[i].buffer[clients[i].length++] = ch;
+        }
+        else {
+            send_message(client_fd, "ERROR Command too long\n");
+            close_client(i);
+            break;
+        }
+    }
+}
+
 int main(void) {
     int server_fd;
     int option = 1;
@@ -178,132 +257,56 @@ int main(void) {
     printf("Auction server is running on port %d\n", PORT);
     log_event("SERVER_START port=%d", PORT);
 
+    struct pollfd fds[MAX_CLIENTS + 1];
+    fds[0].fd = server_fd;
+    fds[0].events = POLLIN;
+
     while (1) {
         process_client_timeouts(server_monotonic_ms());
-        fd_set read_fds;
-        int max_fd = server_fd;
-
-        FD_ZERO(&read_fds);
-        FD_SET(server_fd, &read_fds);
-
-        for (int i = 0; i < MAX_CLIENTS; i++) {
-            int client_fd = clients[i].socket_fd;
-            if (client_fd >= 0) {
-                FD_SET(client_fd, &read_fds);
-                if (client_fd > max_fd) {
-                    max_fd = client_fd;
-                }
-            }
-        }
-
         long long wait_ms = process_auction_timers();
         long long now_ms = server_monotonic_ms();
+        int nfds = 1;
+
+        // fds[0] lang nghe, fds[i + 1] ung voi clients[i]. poll bo qua fd = -1.
         for (int i = 0; i < MAX_CLIENTS; i++) {
-            if (clients[i].socket_fd < 0 || clients[i].last_activity_ms <= 0) continue;
-            long long idle_left = CLIENT_IDLE_TIMEOUT_MS - (now_ms - clients[i].last_activity_ms);
-            if (wait_ms < 0 || idle_left < wait_ms) wait_ms = idle_left > 0 ? idle_left : 0;
-        }
-        struct timeval timeout;
-        if (wait_ms >= 0) {
-            timeout.tv_sec = wait_ms / 1000;
-            timeout.tv_usec = (wait_ms % 1000) * 1000;
-        }
-        int activity = select(max_fd + 1, &read_fds, NULL, NULL,
-                              wait_ms >= 0 ? &timeout : NULL);
-        if (activity < 0) {
-            if (errno == EINTR) {
-                continue;
+            Client *client = &clients[i];
+            fds[i + 1].fd = client->socket_fd;
+            fds[i + 1].events = POLLIN;
+            if (client->socket_fd < 0) continue;
+            nfds = i + 2;
+
+            if (client->last_activity_ms <= 0 || now_ms < 0) continue;
+            long long idle_left = CLIENT_IDLE_TIMEOUT_MS - (now_ms - client->last_activity_ms);
+            if (wait_ms < 0 || idle_left < wait_ms) {
+                wait_ms = idle_left > 0 ? idle_left : 0;
             }
-            perror("select");
+        }
+
+        // Cho den khi co du lieu hoac den moc xu ly gan nhat.
+        int timeout = wait_ms > INT_MAX ? INT_MAX : (int)wait_ms;
+        int ready = poll(fds, nfds, timeout);
+        if (ready < 0) {
+            if (errno == EINTR) continue;
+            perror("poll");
             break;
         }
+        if (ready == 0) continue;
 
-        if (FD_ISSET(server_fd, &read_fds)) {
-            int client_fd = accept(server_fd, NULL, NULL);
-
-            if (client_fd >= 0) {
-                int added = 0;
-
-                if (client_fd >= FD_SETSIZE) {
-                    close(client_fd);
-                    continue;
-                }
-
-                for (int i = 0; i < MAX_CLIENTS; i++) {
-                    if (clients[i].socket_fd < 0) {
-                        reset_client(i);
-                        clients[i].socket_fd = client_fd;
-                        clients[i].last_activity_ms = server_monotonic_ms();
-
-                        send_message(client_fd,
-                                     "OK Connected to auction server\n");
-                        added = 1;
-                        printf("Client connected: %d\n", client_fd);
-                        log_event("CLIENT_CONNECTED fd=%d", client_fd);
-                        break;
-                    }
-                }
-
-                if (!added) {
-                    send_message(client_fd, "ERROR Server is full\n");
-                    close(client_fd);
-                }
-            }
+        if (fds[0].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+            fprintf(stderr, "Listening socket error\n");
+            break;
+        }
+        if (fds[0].revents & POLLIN) {
+            accept_client(server_fd);
         }
 
-        for (int i = 0; i < MAX_CLIENTS; i++) {
-            int client_fd = clients[i].socket_fd;
-
-            if (client_fd < 0 || !FD_ISSET(client_fd, &read_fds)) {
-                continue;
+        for (int i = 1; i < nfds; i++) {
+            // Doc het du lieu con lai neu POLLIN va POLLHUP cung xuat hien.
+            if (fds[i].revents & POLLIN) {
+                read_client(i - 1);
             }
-
-            char incoming[BUFFER_SIZE];
-            int received = (int)recv(client_fd, incoming, sizeof(incoming), 0);
-
-            if (received > 0) {
-                clients[i].last_activity_ms = server_monotonic_ms();
-            }
-
-            if (received <= 0) {
-                printf("Client disconnected: %d\n", client_fd);
-                close_client(i);
-                continue;
-            }
-
-            for (int j = 0; j < received; j++) {
-                char ch = incoming[j];
-
-                if (ch == '\n') {
-                    clients[i].buffer[clients[i].length] = '\0';
-                    /* Chi QUIT dung cu phap o che do lenh moi dong ket noi. */
-                    char *line = clients[i].buffer;
-                    while (isspace((unsigned char)*line)) {
-                        line++;
-                    }
-                    int should_close = clients[i].input_state == INPUT_COMMAND &&
-                        strncmp(line, "QUIT", 4) == 0 &&
-                        strspn(line + 4, " \t\r\v\f") == strlen(line + 4);
-                    /* Xu ly moc het han truoc ca khi socket lien tuc co lenh. */
-                    process_auction_timers();
-                    handle_command(i, clients[i].buffer);
-                    memset(clients[i].buffer, 0, sizeof(clients[i].buffer));
-
-                    clients[i].length = 0;
-
-                    if (should_close) {
-                        close_client(i);
-                        break;
-                    }
-                }
-                else if (clients[i].length < BUFFER_SIZE - 1) {
-                    clients[i].buffer[clients[i].length++] = ch;
-                }
-                else {
-                    send_message(client_fd, "ERROR Command too long\n");
-                    close_client(i);
-                    break;
-                }
+            else if (fds[i].revents & (POLLERR | POLLHUP | POLLNVAL)) {
+                close_client(i - 1);
             }
         }
     }

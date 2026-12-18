@@ -310,6 +310,7 @@ static void handle_auction_selection(int client_index, char *tokens[], int count
     start_auction(client_index, 0, item_ids, count);
 }
 
+// Xu ly cau tra loi dang cho truoc khi phan tich lenh moi.
 void handle_command(int client_index, char *command) {
     int socket_fd = clients[client_index].socket_fd;
     char *tokens[MAX_ITEMS_PER_ROOM + 1];

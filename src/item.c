@@ -301,6 +301,7 @@ void remove_item(int client_index, int item_id) {
     send_message(client->socket_fd, response);
 }
 
+// Kiem tra ca danh sach truoc khi mo dau gia mon dau tien.
 void start_auction(int client_index, int room_id, const int *item_ids, int count) {
     Client *client = &clients[client_index];
 
@@ -415,6 +416,7 @@ void start_auction(int client_index, int room_id, const int *item_ids, int count
     broadcast_to_room(room_id, message, client_index);
 }
 
+// Chuyen sang mon tiep theo trong danh sach chu phong da chon.
 void next_item(int client_index, int room_id) {
     Client *client = &clients[client_index];
 
@@ -646,7 +648,7 @@ static void complete_buy_now(int client_index, AuctionItem *item) {
     broadcast_to_room(item->room_id, message, client_index);
 }
 
-/* Server kiem tra gia va cap nhat trang thai trong cung vong lap select(). */
+// Kiem tra buoc gia, cap nhat nguoi dan dau va bao cho ca phong.
 void place_bid(int client_index, int item_id, long long price) {
     Client *client = &clients[client_index];
     int socket_fd = client->socket_fd;
@@ -738,6 +740,7 @@ void buy_now(int client_index, int item_id) {
     complete_buy_now(client_index, item);
 }
 
+// Goi gia, chot ban hoac dung phien va tinh thoi gian cho cua poll.
 long long process_auction_timers(void) {
     static const char *const calls[] = {"Going once", "Going twice", "Going three times"};
     long long now = monotonic_ms();

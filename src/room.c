@@ -207,6 +207,7 @@ void leave_room(int client_index) {
     send_message(client->socket_fd, "OK LEFT_ROOM\n");
 }
 
+// Gui su kien cho thanh vien cung phong, tru client duoc chi dinh.
 void broadcast_to_room(int room_id, const char *message, int except_client_index) {
     for (int i = 0; i < MAX_CLIENTS; i++) {
         if (i == except_client_index || clients[i].socket_fd < 0) {

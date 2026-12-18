@@ -1,6 +1,8 @@
 # Online Auction Server (C)
 
-Ứng dụng đấu giá trực tuyến chạy trên TCP Socket, viết bằng C. Server sử dụng `select()` để phục vụ nhiều kết nối trong một tiến trình; client là chương trình terminal chạy riêng.
+Ứng dụng đấu giá trực tuyến chạy trên TCP Socket, viết bằng C. Server sử dụng `poll()` để phục vụ nhiều kết nối trên một luồng. Client dùng `poll()` để theo dõi bàn phím và socket.
+
+[Xem hướng dẫn đọc mã nguồn và bảo vệ đồ án](docs/CODE_GUIDE.md)
 
 ## 1. Chức năng
 
@@ -8,7 +10,7 @@
 
 - Server mặc định lắng nghe tại cổng `8080`.
 - Mỗi lệnh kết thúc bằng ký tự xuống dòng `\n`; server xử lý được nhiều lệnh trong cùng một luồng TCP.
-- Hỗ trợ nhiều client đồng thời bằng `select()`.
+- Hỗ trợ nhiều client đồng thời bằng `poll()`.
 - Mỗi client có bộ đệm và trạng thái nhập liệu riêng.
 - Client không hoạt động quá thời gian cấu hình sẽ bị ngắt kết nối. Mặc định: 10 phút (`CLIENT_IDLE_TIMEOUT_MS`).
 - Gửi dữ liệu theo kiểu non-blocking; client đọc quá chậm có thể bị ngắt để không làm nghẽn server.
@@ -50,7 +52,7 @@
 
 ```text
 src/
-├── server.c             # TCP server, select(), timeout và gửi dữ liệu
+├── server.c             # TCP server, poll(), timeout và gửi dữ liệu
 ├── client.c             # Client terminal
 ├── client_handler.c     # Phân tích và xử lý lệnh
 ├── common.h             # Struct, enum và hằng số dùng chung
@@ -62,6 +64,7 @@ src/
 └── tests/
     ├── test_core.c      # Unit test nghiệp vụ lõi
     ├── test_send.c      # Kiểm thử gửi non-blocking / slow client
+    ├── test_poll.py     # TCP, xử lý EOF và hẹn giờ khi không có lệnh
     ├── load_test.py     # Kiểm thử tải TCP đồng thời
     └── README.md        # Hướng dẫn kiểm thử chi tiết
 ```
@@ -75,13 +78,14 @@ src/
 
 ## 4. Biên dịch và chạy
 
-Chạy tại thư mục chứa `Makefile`:
+Tại thư mục gốc, chạy `make -B` rồi mở `./server` và `./client` ở hai terminal riêng. Nếu dùng Makefile trong `src/`, hãy vào thư mục này trên cả hai terminal. Các lệnh bên dưới dùng thư mục `src/`.
 
 ```bash
-make
+cd src
+make -B
 ```
 
-Lệnh trên tạo hai chương trình `auction_server` và `client`.
+Lệnh trên tạo hai chương trình `auction_server` và `client`. Server đọc `users.db` theo thư mục chạy chương trình.
 
 **Terminal 1 – chạy server:**
 
@@ -213,6 +217,8 @@ Chạy toàn bộ unit test và kiểm thử slow-client:
 
 ```bash
 make test
+python3 tests/test_poll.py
+python3 ../tests/test_auth.py
 ```
 
 Chạy đo coverage bằng gcov:

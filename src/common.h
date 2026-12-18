@@ -1,13 +1,11 @@
 #ifndef COMMON_H
 #define COMMON_H
 
-#include <sys/select.h>
-
 #ifndef PORT
 #define PORT 8080
 #endif
 
-#define MAX_CLIENTS FD_SETSIZE
+#define MAX_CLIENTS 1024
 #define BUFFER_SIZE 1024
 #define RESPONSE_SIZE 2048
 
@@ -73,7 +71,7 @@ typedef struct {
     char room_name[ROOM_NAME_SIZE];
     char owner[USERNAME_SIZE];
     int member_count;
-    int current_item_id;  /* 0: khong co vat pham dang dau gia hoac cho NEXT_ITEM */
+    int current_item_id;  /* 0: phong chua mo phien hoac da dung */
     int auction_item_ids[MAX_ITEMS_PER_ROOM];
     int auction_item_count;
     int next_auction_item;

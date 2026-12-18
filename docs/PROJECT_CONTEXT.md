@@ -13,8 +13,8 @@ Deadline: 21/12/2026.
 
 - Ngôn ngữ: C.
 - Giao tiếp: TCP Socket.
-- Server dùng `select()` để xử lý nhiều client trong một tiến trình.
-- Ưu tiên code đơn giản: `socket`, `bind`, `listen`, `accept`, `select`,
+- Server dùng `poll()` để xử lý nhiều client trong một tiến trình.
+- Ưu tiên code đơn giản: `socket`, `bind`, `listen`, `accept`, `poll`,
   `recv`, `send`, `close`.
 - Không tự ý chuyển sang kiến trúc phức tạp như epoll, thread pool hoặc microservice.
 - Giao thức ứng dụng dùng văn bản, mỗi thông điệp kết thúc bằng `\\n`.
@@ -98,7 +98,7 @@ không được bỏ sót.
 - Mỗi tuần tối thiểu 5 commit; mỗi commit cách nhau tối thiểu 30 phút.
 - Các thành viên đều phải có commit.
 
-## 8. Trạng thái hiện tại
+## 8. Trạng thái tại commit đầu tiên
 
 ### Đã có
 - `src/server.c`: TCP server dùng `select()`.
