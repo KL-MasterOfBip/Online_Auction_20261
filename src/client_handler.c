@@ -29,6 +29,8 @@ static int split_tokens(char *command, char *tokens[], int max_tokens) {
         }
 
         tokens[count++] = p;
+        // Phan con lai sau hai muc gia la mo ta, giu nguyen khoang trang.
+        if (count == 5 && strcmp(tokens[0], "ADD_ITEM") == 0) return count;
 
         while (*p != '\0' && !isspace((unsigned char)*p)) {
             p++;
@@ -261,7 +263,7 @@ static void handle_item_input(int client_index, const char *input) {
         client->input_state = ADD_ITEM_BUY_NOW_PRICE;
         send_message(socket_fd, "Buy now price:\n");
     }
-    else {
+    else if (client->input_state == ADD_ITEM_BUY_NOW_PRICE) {
         long long buy_now_price = parse_price(input);
         if (buy_now_price < 0) {
             send_message(socket_fd, "ERROR Invalid price\n");
@@ -274,10 +276,20 @@ static void handle_item_input(int client_index, const char *input) {
             send_message(socket_fd, "Buy now price:\n");
             return;
         }
+        client->pending_buy_now_price = buy_now_price;
+        client->input_state = ADD_ITEM_DETAIL;
+        send_message(socket_fd, "Item detail:\n");
+    }
+    else {
+        if (strlen(input) >= ITEM_DETAIL_SIZE) {
+            send_message(socket_fd, "ERROR Item detail too long (maximum 255 bytes)\n");
+            send_message(socket_fd, "Item detail:\n");
+            return;
+        }
         client->input_state = INPUT_COMMAND;
         add_item(client_index, client->current_room_id,
                  client->pending_item_name, client->pending_start_price,
-                 buy_now_price);
+                 client->pending_buy_now_price, input);
         memset(client->pending_item_name, 0, sizeof(client->pending_item_name));
         client->pending_start_price = 0;
     }
@@ -329,7 +341,10 @@ static void handle_item_id_input(int client_index, const char *input) {
     }
 
     client->input_state = INPUT_COMMAND;
-    if (state == REMOVE_ITEM_ID) {
+    if (state == MORE_INF_ITEM_ID) {
+        send_item_detail(client_index, item_id);
+    }
+    else if (state == REMOVE_ITEM_ID) {
         remove_item(client_index, item_id);
     }
     else {
@@ -344,19 +359,11 @@ static void handle_auction_selection(int client_index, char *tokens[], int count
         return;
     }
     if (strcmp(tokens[0], "f") == 0 || strcmp(tokens[0], "F") == 0) {
-        int room_id = 0;
-        if (count > 2) {
+        if (count != 1) {
             send_message(socket_fd, "ERROR Invalid command or arguments\n");
             return;
         }
-        if (count == 2) {
-            room_id = parse_room_id(tokens[1]);
-            if (room_id < 0) {
-                send_message(socket_fd, "ERROR Invalid room ID\n");
-                return;
-            }
-        }
-        start_auction(client_index, room_id, NULL, 0);
+        start_auction(client_index, NULL, 0);
         return;
     }
 
@@ -368,7 +375,7 @@ static void handle_auction_selection(int client_index, char *tokens[], int count
             return;
         }
     }
-    start_auction(client_index, 0, item_ids, count);
+    start_auction(client_index, item_ids, count);
 }
 
 // Xu ly cau tra loi dang cho truoc khi phan tich lenh moi.
@@ -396,13 +403,15 @@ void handle_command(int client_index, char *command) {
         handle_room_input(client_index, command);
         return;
     }
-    if (clients[client_index].input_state == ADD_ITEM_NAME ||
+    if (clients[client_index].input_state == ADD_ITEM_DETAIL ||
+        clients[client_index].input_state == ADD_ITEM_NAME ||
         clients[client_index].input_state == ADD_ITEM_START_PRICE ||
         clients[client_index].input_state == ADD_ITEM_BUY_NOW_PRICE) {
         handle_item_input(client_index, command);
         return;
     }
-    if (clients[client_index].input_state == REMOVE_ITEM_ID ||
+    if (clients[client_index].input_state == MORE_INF_ITEM_ID ||
+        clients[client_index].input_state == REMOVE_ITEM_ID ||
         clients[client_index].input_state == BID_ITEM_ID ||
         clients[client_index].input_state == BID_PRICE ||
         clients[client_index].input_state == BUY_NOW_ITEM_ID) {
@@ -447,7 +456,7 @@ void handle_command(int client_index, char *command) {
         send_message(socket_fd,
             "OK Commands: HELP, PING, REGISTER, LOGIN, LOGOUT, "
             "CREATE_ROOM, LIST_ROOMS, JOIN_ROOM, LEAVE_ROOM, DELETE_ROOM, CHANGE_PASSWORD, AUCTION_STATUS, "
-            "ADD_ITEM, LIST_ITEMS, REMOVE_ITEM, START_AUCTION, NEXT_ITEM, STOP_AUCTION, BID, BUY_NOW, HISTORY, QUIT\n");
+            "ADD_ITEM, LIST_ITEMS, MORE_INF_ITEM, REMOVE_ITEM, START_AUCTION, NEXT_ITEM, STOP_AUCTION, BID, BUY_NOW, HISTORY, QUIT\n");
     }
     else if (strcmp(tokens[0], "HISTORY") == 0 && count == 1) {
         if (!require_login(client_index)) {
@@ -547,7 +556,7 @@ void handle_command(int client_index, char *command) {
     else if (strcmp(tokens[0], "LEAVE_ROOM") == 0 && count == 1) {
         leave_room(client_index);
     }
-    else if (strcmp(tokens[0], "ADD_ITEM") == 0 && (count == 1 || count == 4)) {
+    else if (strcmp(tokens[0], "ADD_ITEM") == 0 && (count == 1 || count == 4 || count == 5)) {
         if (!require_joined_room(client_index)) {
             return;
         }
@@ -581,7 +590,20 @@ void handle_command(int client_index, char *command) {
             send_message(socket_fd, "ERROR Invalid price\n");
             return;
         }
-        add_item(client_index, room_id, tokens[1], start_price, buy_now_price);
+        const char *detail = "";
+        if (count == 5) {
+            char *quoted = tokens[4];
+            char *end = quoted + strlen(quoted);
+            while (end > quoted && isspace((unsigned char)end[-1])) end--;
+            if (end - quoted < 2 || quoted[0] != '"' || end[-1] != '"' ||
+                memchr(quoted + 1, '"', (size_t)(end - quoted - 2)) != NULL) {
+                send_message(socket_fd, "ERROR Enclose item detail in double quotes\n");
+                return;
+            }
+            end[-1] = '\0';
+            detail = quoted + 1;
+        }
+        add_item(client_index, room_id, tokens[1], start_price, buy_now_price, detail);
     }
     else if (strcmp(tokens[0], "LIST_ITEMS") == 0 && count == 1) {
         if (!require_joined_room(client_index)) {
@@ -617,13 +639,17 @@ void handle_command(int client_index, char *command) {
         }
         send_auction_status(client_index, room_id);
     }
-    else if ((strcmp(tokens[0], "REMOVE_ITEM") == 0 ||
+    else if ((strcmp(tokens[0], "MORE_INF_ITEM") == 0 ||
+              strcmp(tokens[0], "REMOVE_ITEM") == 0 ||
               strcmp(tokens[0], "BID") == 0 ||
               strcmp(tokens[0], "BUY_NOW") == 0) && count == 1) {
         if (!require_login(client_index)) {
             return;
         }
-        if (strcmp(tokens[0], "REMOVE_ITEM") == 0) {
+        if (strcmp(tokens[0], "MORE_INF_ITEM") == 0) {
+            clients[client_index].input_state = MORE_INF_ITEM_ID;
+        }
+        else if (strcmp(tokens[0], "REMOVE_ITEM") == 0) {
             clients[client_index].input_state = REMOVE_ITEM_ID;
         }
         else if (strcmp(tokens[0], "BID") == 0) {
@@ -634,7 +660,8 @@ void handle_command(int client_index, char *command) {
         }
         send_message(socket_fd, "Item ID:\n");
     }
-    else if (strcmp(tokens[0], "REMOVE_ITEM") == 0 && count == 2) {
+    else if ((strcmp(tokens[0], "REMOVE_ITEM") == 0 ||
+              strcmp(tokens[0], "MORE_INF_ITEM") == 0) && count == 2) {
         if (!require_login(client_index)) {
             return;
         }
@@ -643,10 +670,11 @@ void handle_command(int client_index, char *command) {
             send_message(socket_fd, "ERROR Invalid item ID\n");
             return;
         }
-        remove_item(client_index, item_id);
+        if (strcmp(tokens[0], "MORE_INF_ITEM") == 0) send_item_detail(client_index, item_id);
+        else remove_item(client_index, item_id);
     }
     else if (strcmp(tokens[0], "START_AUCTION") == 0) {
-        if (!require_login(client_index)) {
+        if (!require_joined_room(client_index)) {
             return;
         }
         if (count == 1) {
@@ -663,19 +691,11 @@ void handle_command(int client_index, char *command) {
         }
         next_item(client_index, clients[client_index].current_room_id);
     }
-    else if (strcmp(tokens[0], "STOP_AUCTION") == 0 && (count == 1 || count == 2)) {
-        if (!require_login(client_index)) {
+    else if (strcmp(tokens[0], "STOP_AUCTION") == 0 && count == 1) {
+        if (!require_joined_room(client_index)) {
             return;
         }
-        int room_id = 0;
-        if (count == 2) {
-            room_id = parse_room_id(tokens[1]);
-            if (room_id < 0) {
-                send_message(socket_fd, "ERROR Invalid room ID\n");
-                return;
-            }
-        }
-        request_stop_auction(client_index, room_id);
+        request_stop_auction(client_index);
     }
     else if (strcmp(tokens[0], "BID") == 0 && count == 3) {
         if (!require_login(client_index)) {
@@ -718,6 +738,7 @@ void handle_command(int client_index, char *command) {
              strcmp(tokens[0], "DELETE_ROOM") == 0 ||
              strcmp(tokens[0], "LEAVE_ROOM") == 0 ||
              strcmp(tokens[0], "ADD_ITEM") == 0 ||
+             strcmp(tokens[0], "MORE_INF_ITEM") == 0 ||
              strcmp(tokens[0], "LIST_ITEMS") == 0 ||
              strcmp(tokens[0], "REMOVE_ITEM") == 0 ||
              strcmp(tokens[0], "NEXT_ITEM") == 0 ||

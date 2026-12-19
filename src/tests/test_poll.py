@@ -52,6 +52,23 @@ class PollTests(unittest.TestCase):
             line = peer.readline().decode().strip()
             self.assertTrue(line.startswith(prefix), (prefix, line))
 
+    def test_item_details(self):
+        peer = self.owner
+        peer.write(b'MORE_INF_ITEM 1\nREGISTER alice pw\nLOGIN alice pw\nCREATE_ROOM Shop\nJOIN_ROOM 1\n'
+                   b'ADD_ITEM Laptop 100 200 "RAM 16 GB"\nADD_ITEM\nMouse\n50\n80\nWireless mouse\n'
+                   b'MORE_INF_ITEM 1\nMORE_INF_ITEM\nxyz\n999\n2\nLIST_ITEMS\n')
+        self.expect(peer, 'ERROR Not logged in', 'OK Account', 'OK Login', 'OK ROOM_CREATED',
+                    'OK JOINED_ROOM', 'AUCTION_STATUS', 'OK ITEM_ADDED', 'Item name:',
+                    'Start price:', 'Buy now price:', 'Item detail:', 'OK ITEM_ADDED',
+                    'OK ITEM_DETAIL 1 Laptop', 'DETAIL RAM 16 GB', 'Item ID:',
+                    'ERROR Invalid item ID', 'Item ID:', 'ERROR Item not found', 'Item ID:',
+                    'OK ITEM_DETAIL 2 Mouse', 'DETAIL Wireless mouse', 'OK ITEM_LIST')
+        for detail in (b'RAM 16 GB', b'Wireless mouse'):
+            line = peer.readline()
+            self.assertTrue(line.startswith(b'ITEM '))
+            self.assertNotIn(detail, line)
+        self.expect(peer, 'END_ITEM_LIST')
+
     def test_slot_reuse_and_eof(self):
         middle = self.connect()
         last = self.connect()
@@ -68,6 +85,31 @@ class PollTests(unittest.TestCase):
                                 input=b'PING\n' * 300, capture_output=True,
                                 check=True, timeout=4)
         self.assertEqual(result.stdout.count(b'OK PONG\n'), 300)
+
+    def test_start_in_current_room(self):
+        owner = self.owner
+        owner.write(b'REGISTER alice pw\nLOGIN alice pw\nCREATE_ROOM A\nCREATE_ROOM B\n'
+                    b'START_AUCTION\nSTART_AUCTION f\nJOIN_ROOM 1\nADD_ITEM A 10 20\n'
+                    b'LEAVE_ROOM\nJOIN_ROOM 2\nADD_ITEM B 30 40\n'
+                    b'START_AUCTION 1\nSTART_AUCTION f 1\nSTART_AUCTION\nf\n')
+        self.expect(owner, 'OK Account', 'OK Login', 'OK ROOM_CREATED', 'OK ROOM_CREATED',
+                    'ERROR Not in a room', 'ERROR Not in a room', 'OK JOINED_ROOM A',
+                    'AUCTION_STATUS', 'OK ITEM_ADDED', 'OK LEFT_ROOM', 'OK JOINED_ROOM B',
+                    'AUCTION_STATUS', 'OK ITEM_ADDED', 'ERROR Items must belong',
+                    'ERROR Invalid command or arguments', 'Item IDs', 'OK AUCTION_STARTED 2 B')
+
+    def test_stop_in_current_room(self):
+        owner = self.owner
+        owner.write(b'REGISTER alice pw\nLOGIN alice pw\nCREATE_ROOM A\nJOIN_ROOM 1\n'
+                    b'ADD_ITEM A 10 20\nSTART_AUCTION f\nLEAVE_ROOM\nSTOP_AUCTION\n'
+                    b'CREATE_ROOM B\nJOIN_ROOM 2\nSTOP_AUCTION\nLEAVE_ROOM\nJOIN_ROOM 1\n'
+                    b'STOP_AUCTION 1\nSTOP_AUCTION\nn\nSTOP_AUCTION\ny\n')
+        self.expect(owner, 'OK Account', 'OK Login', 'OK ROOM_CREATED', 'OK JOINED_ROOM',
+                    'AUCTION_STATUS', 'OK ITEM_ADDED', 'OK AUCTION_STARTED', 'OK LEFT_ROOM',
+                    'ERROR Not in a room', 'OK ROOM_CREATED', 'OK JOINED_ROOM', 'AUCTION_STATUS',
+                    'ERROR No auction is running', 'OK LEFT_ROOM', 'OK JOINED_ROOM',
+                    'AUCTION_STATUS ITEM', 'ERROR Invalid command or arguments', 'Stop auction?',
+                    'OK STOP_AUCTION_CANCELLED', 'Stop auction?', 'OK AUCTION_STOPPED')
 
     def test_deadlines_without_input(self):
         owner, buyer = self.owner, self.connect()

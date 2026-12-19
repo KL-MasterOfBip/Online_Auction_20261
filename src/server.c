@@ -84,6 +84,7 @@ static void reset_client(int index) {
     client->last_activity_ms = 0;
     client->slow_drop_logged = 0;
     memset(client->pending_item_name, 0, sizeof(client->pending_item_name));
+    client->pending_buy_now_price = 0;
     client->pending_start_price = 0;
     client->pending_item_id = 0;
 }

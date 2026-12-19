@@ -64,8 +64,33 @@ int send_all(int socket_fd, const char *data, size_t length) {
     return total == length ? 0 : -1;
 }
 
+// Trinh bay trang thai dau gia thanh tung dong tren terminal.
+static int display_auction_status(const char *line) {
+    if (strcmp(line, "AUCTION_STATUS NO_ACTIVE_ITEM") == 0) {
+        puts("AUCTION_STATUS\nNO_ACTIVE_ITEM");
+        return 1;
+    }
+
+    char id[16], name[64], status[16], current[24], leader[64];
+    char calls[16], remaining[24], buy_now[24];
+    int fields = sscanf(line, "AUCTION_STATUS ITEM %15s %63s STATUS %15s CURRENT %23s"
+                        " LEADER %63s CALLS %15s REMAINING_SECONDS %23s BUYNOW %23s",
+                        id, name, status, current, leader, calls, remaining, buy_now);
+    if (fields < 7) return 0;
+
+    printf("AUCTION_STATUS\nITEM %s %s\nSTATUS: %s\nCURRENT: %s\n"
+           "LEADER: %s\nCALLS: %s\n", id, name, status, current, leader, calls);
+    if (fields == 8) printf("BUYNOW: %s\n", buy_now);
+    printf("REMAINING_SECONDS: %s\n", remaining);
+    return 1;
+}
+
 /* Phan hoi TCP theo dong; chi prompt password moi tat echo terminal. */
 int display_response(char *line) {
+    if (strncmp(line, "AUCTION_STATUS ", 15) == 0 && display_auction_status(line)) {
+        fflush(stdout);
+        return 0;
+    }
     int password_prompt = strcmp(line, "New password:") == 0 ||
                           strcmp(line, "Password:") == 0 ||
                           strcmp(line, "Current password:") == 0;
@@ -74,6 +99,7 @@ int display_response(char *line) {
     int room_prompt = strcmp(line, "Room name:") == 0 ||
                       strcmp(line, "Room ID:") == 0 ||
                       strcmp(line, "Item name:") == 0 ||
+                      strcmp(line, "Item detail:") == 0 ||
                       strcmp(line, "Start price:") == 0 ||
                       strcmp(line, "Buy now price:") == 0 ||
                       strcmp(line, "Item ID:") == 0 ||

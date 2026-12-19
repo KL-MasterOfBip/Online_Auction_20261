@@ -24,6 +24,7 @@
 #define MAX_ITEMS 500
 #define MAX_ITEMS_PER_ROOM 20
 #define ITEM_NAME_SIZE 50
+#define ITEM_DETAIL_SIZE 256
 #define MAX_PRICE 1000000000000LL
 #define MIN_BID_INCREMENT 10000LL
 
@@ -36,6 +37,8 @@ typedef enum {
     CREATE_ROOM_NAME,
     JOIN_ROOM_ID,
     DELETE_ROOM_ID,
+    MORE_INF_ITEM_ID,
+    ADD_ITEM_DETAIL,
     ADD_ITEM_NAME,
     ADD_ITEM_START_PRICE,
     ADD_ITEM_BUY_NOW_PRICE,
@@ -60,6 +63,7 @@ typedef struct {
     int pending_stop_item_id;
     long long last_activity_ms;
     int slow_drop_logged;
+    long long pending_buy_now_price;
     char pending_item_name[ITEM_NAME_SIZE];
     long long pending_start_price;
     int pending_item_id;
@@ -96,6 +100,7 @@ typedef struct {
     int item_id;
     int room_id;
     char name[ITEM_NAME_SIZE];
+    char detail[ITEM_DETAIL_SIZE];
     long long start_price;
     long long buy_now_price;
     long long current_price;

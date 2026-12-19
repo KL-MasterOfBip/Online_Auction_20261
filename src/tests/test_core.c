@@ -121,7 +121,7 @@ static void test_room_and_auction(void) {
     CHECK(strstr(output, "EVENT MEMBER_JOINED bob") != NULL,
           "existing member receives MEMBER_JOINED");
 
-    add_item(0, room_id, "Laptop", 100000, 500000);
+    add_item(0, room_id, "Laptop", 100000, 500000, "");
     CHECK(items[0].is_active && items[0].current_price == 100000,
           "add_item initializes current price");
     reset_output();
@@ -130,7 +130,7 @@ static void test_room_and_auction(void) {
           "LIST_ITEMS includes CURRENT and LEADER");
 
     int item_id = items[0].item_id;
-    start_auction(0, room_id, &item_id, 1);
+    start_auction(0, &item_id, 1);
     CHECK(items[0].status == ITEM_AUCTIONING && rooms[0].current_item_id == item_id,
           "start_auction activates selected item");
     reset_output();
@@ -170,9 +170,9 @@ static void test_buy_now_rules(void) {
     int room_id = rooms[0].room_id;
     join_room(0, room_id);
     join_room(1, room_id);
-    add_item(0, room_id, "Laptop", 100000, 500000);
-    add_item(0, room_id, "Phone", 200000, 600000);
-    add_item(0, room_id, "Tablet", 300000, 900000);
+    add_item(0, room_id, "Laptop", 100000, 500000, "");
+    add_item(0, room_id, "Phone", 200000, 600000, "");
+    add_item(0, room_id, "Tablet", 300000, 900000, "");
     int laptop = items[0].item_id;
     int phone = items[1].item_id;
     int tablet = items[2].item_id;
@@ -186,7 +186,7 @@ static void test_buy_now_rules(void) {
           "rejected BUY_NOW leaves a pending item untouched");
 
     int selection[2] = {phone, tablet};
-    start_auction(0, room_id, selection, 2);
+    start_auction(0, selection, 2);
     CHECK(rooms[0].current_item_id == phone && items[1].status == ITEM_AUCTIONING,
           "auction starts with the first selected item");
 
@@ -246,10 +246,10 @@ static void test_buy_now_rules(void) {
     room_id = rooms[0].room_id;
     join_room(0, room_id);
     join_room(1, room_id);
-    add_item(0, room_id, "Camera", 100000, 400000);
+    add_item(0, room_id, "Camera", 100000, 400000, "");
     int camera = items[0].item_id;
-    start_auction(0, room_id, &camera, 1);
-    request_stop_auction(0, room_id);
+    start_auction(0, &camera, 1);
+    request_stop_auction(0);
     confirm_stop_auction(0, "y");
     CHECK(rooms[0].current_item_id == 0 && items[0].status == ITEM_PENDING,
           "stopped auction requeues the item as pending");
@@ -259,7 +259,7 @@ static void test_buy_now_rules(void) {
           items[0].status == ITEM_PENDING,
           "BUY_NOW is rejected after the auction was stopped");
 
-    start_auction(0, room_id, &camera, 1);
+    start_auction(0, &camera, 1);
     reset_output();
     buy_now(1, 999);
     CHECK(strstr(output, "ERROR Item not found") != NULL,
@@ -285,9 +285,9 @@ static void test_interactive_prompts(void) {
     int room_id = rooms[0].room_id;
     join_room(0, room_id);
     join_room(1, room_id);
-    add_item(0, room_id, "Laptop", 100000, 500000);
-    add_item(0, room_id, "Phone", 200000, 600000);
-    add_item(0, room_id, "Tablet", 300000, 900000);
+    add_item(0, room_id, "Laptop", 100000, 500000, "");
+    add_item(0, room_id, "Phone", 200000, 600000, "");
+    add_item(0, room_id, "Tablet", 300000, 900000, "");
     int laptop = items[0].item_id;
     int phone = items[1].item_id;
     int tablet = items[2].item_id;
@@ -336,7 +336,7 @@ static void test_interactive_prompts(void) {
           "guest is not prompted for REMOVE_ITEM, BID or BUY_NOW");
     CHECK(strstr(output, "ERROR Not logged in") != NULL, "guest receives Not logged in");
 
-    start_auction(0, room_id, &tablet, 1);
+    start_auction(0, &tablet, 1);
 
     reset_output();
     run_command(1, "BID");
@@ -451,12 +451,12 @@ static void test_history(void) {
     int room_id = rooms[0].room_id;
     join_room(0, room_id);
     join_room(1, room_id);
-    add_item(0, room_id, "Laptop", 100000, 500000);
-    add_item(0, room_id, "Phone", 200000, 600000);
-    add_item(0, room_id, "Tablet", 300000, 900000);
-    add_item(0, room_id, "Camera", 400000, 1000000);
+    add_item(0, room_id, "Laptop", 100000, 500000, "");
+    add_item(0, room_id, "Phone", 200000, 600000, "");
+    add_item(0, room_id, "Tablet", 300000, 900000, "");
+    add_item(0, room_id, "Camera", 400000, 1000000, "");
     int selection[4] = {items[0].item_id, items[1].item_id, items[2].item_id, items[3].item_id};
-    start_auction(0, room_id, selection, 4);
+    start_auction(0, selection, 4);
     CHECK(count_file_lines(HISTORY_DB) == -1, "no history file exists before an item ends");
 
     buy_now(1, selection[0]);
@@ -482,12 +482,12 @@ static void test_history(void) {
           count_file_lines(HISTORY_DB) == 4,
           "bid reaching the buy-now price writes a SOLD record");
 
-    request_stop_auction(0, room_id);
+    request_stop_auction(0);
     confirm_stop_auction(0, "y");
-    add_item(0, room_id, "Mouse", 50000, 90000);
+    add_item(0, room_id, "Mouse", 50000, 90000, "");
     int mouse = items[4].item_id;
-    start_auction(0, room_id, &mouse, 1);
-    request_stop_auction(0, room_id);
+    start_auction(0, &mouse, 1);
+    request_stop_auction(0);
     confirm_stop_auction(0, "y");
     CHECK(items[4].status == ITEM_PENDING && count_file_lines(HISTORY_DB) == 4,
           "stopping an auction does not write a history record");
@@ -763,14 +763,14 @@ static void test_delete_room(void) {
     int room_id = rooms[0].room_id;
     join_room(0, room_id);
     join_room(1, room_id);
-    add_item(0, room_id, "Laptop", 100000, 500000);
-    add_item(0, room_id, "Phone", 200000, 600000);
+    add_item(0, room_id, "Laptop", 100000, 500000, "");
+    add_item(0, room_id, "Phone", 200000, 600000, "");
     int laptop = items[0].item_id;
     int phone = items[1].item_id;
 
     create_room(0, "keeproom");
     int keep_id = rooms[1].room_id;
-    add_item(0, keep_id, "Camera", 100000, 400000);
+    add_item(0, keep_id, "Camera", 100000, 400000, "");
     int camera = items[2].item_id;
 
     reset_output();
@@ -786,7 +786,7 @@ static void test_delete_room(void) {
     delete_room(0, 999);
     CHECK(strstr(output, "ERROR Room not found") != NULL, "unknown room cannot be deleted");
 
-    start_auction(0, room_id, &laptop, 1);
+    start_auction(0, &laptop, 1);
     reset_output();
     delete_room(0, room_id);
     CHECK(strstr(output, busy_text) != NULL && rooms[0].is_active &&
@@ -797,7 +797,7 @@ static void test_delete_room(void) {
     delete_room(0, room_id);
     CHECK(strstr(output, busy_text) != NULL && rooms[0].is_active,
           "room waiting for NEXT_ITEM cannot be deleted");
-    request_stop_auction(0, room_id);
+    request_stop_auction(0);
     confirm_stop_auction(0, "y");
     CHECK(rooms[0].current_item_id == 0, "stopping the auction makes the room deletable");
 
@@ -865,10 +865,10 @@ static void test_delete_room(void) {
     for (int i = 0; i < MAX_ITEMS_PER_ROOM; i++) {
         char name[16];
         snprintf(name, sizeof(name), "Item%d", i);
-        add_item(0, full_room, name, 1000, 5000);
+        add_item(0, full_room, name, 1000, 5000, "");
     }
     reset_output();
-    add_item(0, full_room, "Extra", 1000, 5000);
+    add_item(0, full_room, "Extra", 1000, 5000, "");
     CHECK(count_room_items(full_room) == MAX_ITEMS_PER_ROOM && count_active_items() == MAX_ITEMS_PER_ROOM &&
           strstr(output, "Item limit reached") != NULL,
           "room is full at 20 items");

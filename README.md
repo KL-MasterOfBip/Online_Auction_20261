@@ -142,7 +142,7 @@ Dừng server bằng `Ctrl+C`. Sau khi thay đổi mã nguồn, dừng server c�
 
 Gõ lệnh viết hoa trong client.
 
-**Quy tắc nhập lệnh:** mọi lệnh cần tham số bắt buộc đều có hai cách dùng: gõ đủ tham số trên một dòng, hoặc chỉ gõ tên lệnh rồi nhấn Enter để server hỏi lần lượt từng tham số (ví dụ `REGISTER` hỏi `New username:` rồi `New password:`). Nhập sai ở bước nào thì server báo lỗi và hỏi lại đúng bước đó; lỗi nghiệp vụ (ví dụ không phải chủ phòng) thì kết thúc lệnh. Các lệnh có tham số tùy chọn và đã có giá trị mặc định (`LIST_ITEMS`, `AUCTION_STATUS`, `STOP_AUCTION`) chạy ngay khi gõ không tham số.
+**Quy tắc nhập lệnh:** mọi lệnh cần tham số bắt buộc đều có hai cách dùng: gõ đủ tham số trên một dòng, hoặc chỉ gõ tên lệnh rồi nhấn Enter để server hỏi lần lượt từng tham số (ví dụ `REGISTER` hỏi `New username:` rồi `New password:`). Nhập sai ở bước nào thì server báo lỗi và hỏi lại đúng bước đó; lỗi nghiệp vụ (ví dụ không phải chủ phòng) thì kết thúc lệnh. Các lệnh có tham số tùy chọn và đã có giá trị mặc định (`LIST_ITEMS`, `AUCTION_STATUS`) chạy ngay khi gõ không tham số.
 
 | Lệnh | Chức năng / cú pháp |
 |---|---|
@@ -157,18 +157,20 @@ Gõ lệnh viết hoa trong client.
 | `JOIN_ROOM` hoặc `JOIN_ROOM <room_id>` | Tham gia phòng |
 | `LEAVE_ROOM` | Rời phòng hiện tại |
 | `DELETE_ROOM` hoặc `DELETE_ROOM <room_id>` | Chủ phòng xóa phòng không có phiên đang chạy; thành viên được thông báo và vật phẩm của phòng được giải phóng |
-| `ADD_ITEM` hoặc `ADD_ITEM <name> <start_price> <buy_now_price>` | Chủ phòng thêm vật phẩm vào phòng đang tham gia |
+| `ADD_ITEM` hoặc `ADD_ITEM <name> <start_price> <buy_now_price> ["detail"]` | Chủ phòng thêm vật phẩm. Mô tả tối đa 255 byte, có thể chứa khoảng trắng. Khi nhập từng bước, server hỏi tên, giá khởi điểm, giá mua ngay rồi mô tả. Với lệnh một dòng, đặt mô tả trong dấu ngoặc kép. |
+| `MORE_INF_ITEM [item_id]` | Người đã đăng nhập xem mô tả theo ID. Gõ riêng tên lệnh để nhập ID ở dòng tiếp theo. |
 | `LIST_ITEMS` | Liệt kê vật phẩm trong phòng hiện tại |
 | `LIST_ITEMS <room_id>` | Liệt kê vật phẩm của phòng chỉ định |
 | `REMOVE_ITEM` hoặc `REMOVE_ITEM <item_id>` | Chủ phòng xóa vật phẩm còn ở trạng thái `PENDING`; dạng không tham số sẽ hỏi `Item ID:` |
 | `AUCTION_STATUS` | Xem trạng thái đấu giá của phòng hiện tại |
 | `AUCTION_STATUS <room_id>` | Xem trạng thái đấu giá của phòng chỉ định |
 | `START_AUCTION <item_id> [item_id ...]` | Chủ phòng chọn vật phẩm và thứ tự đấu giá |
+| `START_AUCTION f` | Chủ phòng mở đấu giá tất cả vật phẩm PENDING trong phòng đang tham gia. |
 | `START_AUCTION` | Nhập danh sách ID ở dòng tiếp theo; dùng `f` để chọn tất cả vật phẩm đang `PENDING` |
 | `BID` hoặc `BID <item_id> <price>` | Đặt giá cho vật phẩm đang đấu giá; dạng không tham số sẽ hỏi `Item ID:` rồi `Price:` |
 | `BUY_NOW` hoặc `BUY_NOW <item_id>` | Mua vật phẩm đang đấu giá theo giá mua ngay; dạng không tham số sẽ hỏi `Item ID:` |
 | `NEXT_ITEM` | Chủ phòng chuyển sang vật phẩm tiếp theo trong danh sách đã chọn |
-| `STOP_AUCTION [room_id]` | Chủ phòng yêu cầu dừng phiên và xác nhận `y` hoặc `n` |
+| `STOP_AUCTION` | Chủ phòng đang ở trong phòng yêu cầu dừng phiên hiện tại và xác nhận `y` hoặc `n` |
 | `HISTORY` | Xem tối đa 20 kết quả đấu giá gần nhất mà bạn là người bán hoặc người thắng |
 | `QUIT` | Đóng kết nối client |
 

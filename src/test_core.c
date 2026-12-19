@@ -119,7 +119,7 @@ static void test_room_and_auction(void) {
     CHECK(strstr(output, "EVENT MEMBER_JOINED bob") != NULL,
           "existing member receives MEMBER_JOINED");
 
-    add_item(0, room_id, "Laptop", 100000, 500000);
+    add_item(0, room_id, "Laptop", 100000, 500000, "");
     CHECK(items[0].is_active && items[0].current_price == 100000,
           "add_item initializes current price");
     reset_output();
@@ -128,7 +128,7 @@ static void test_room_and_auction(void) {
           "LIST_ITEMS includes CURRENT and LEADER");
 
     int item_id = items[0].item_id;
-    start_auction(0, room_id, &item_id, 1);
+    start_auction(0, &item_id, 1);
     CHECK(items[0].status == ITEM_AUCTIONING && rooms[0].current_item_id == item_id,
           "start_auction activates selected item");
     reset_output();
@@ -168,9 +168,9 @@ static void test_buy_now_rules(void) {
     int room_id = rooms[0].room_id;
     join_room(0, room_id);
     join_room(1, room_id);
-    add_item(0, room_id, "Laptop", 100000, 500000);
-    add_item(0, room_id, "Phone", 200000, 600000);
-    add_item(0, room_id, "Tablet", 300000, 900000);
+    add_item(0, room_id, "Laptop", 100000, 500000, "");
+    add_item(0, room_id, "Phone", 200000, 600000, "");
+    add_item(0, room_id, "Tablet", 300000, 900000, "");
     int laptop = items[0].item_id;
     int phone = items[1].item_id;
     int tablet = items[2].item_id;
@@ -184,7 +184,7 @@ static void test_buy_now_rules(void) {
           "rejected BUY_NOW leaves a pending item untouched");
 
     int selection[2] = {phone, tablet};
-    start_auction(0, room_id, selection, 2);
+    start_auction(0, selection, 2);
     CHECK(rooms[0].current_item_id == phone && items[1].status == ITEM_AUCTIONING,
           "auction starts with the first selected item");
 
@@ -244,10 +244,10 @@ static void test_buy_now_rules(void) {
     room_id = rooms[0].room_id;
     join_room(0, room_id);
     join_room(1, room_id);
-    add_item(0, room_id, "Camera", 100000, 400000);
+    add_item(0, room_id, "Camera", 100000, 400000, "");
     int camera = items[0].item_id;
-    start_auction(0, room_id, &camera, 1);
-    request_stop_auction(0, room_id);
+    start_auction(0, &camera, 1);
+    request_stop_auction(0);
     confirm_stop_auction(0, "y");
     CHECK(rooms[0].current_item_id == 0 && items[0].status == ITEM_PENDING,
           "stopped auction requeues the item as pending");
@@ -257,7 +257,7 @@ static void test_buy_now_rules(void) {
           items[0].status == ITEM_PENDING,
           "BUY_NOW is rejected after the auction was stopped");
 
-    start_auction(0, room_id, &camera, 1);
+    start_auction(0, &camera, 1);
     reset_output();
     buy_now(1, 999);
     CHECK(strstr(output, "ERROR Item not found") != NULL,
@@ -283,9 +283,9 @@ static void test_interactive_prompts(void) {
     int room_id = rooms[0].room_id;
     join_room(0, room_id);
     join_room(1, room_id);
-    add_item(0, room_id, "Laptop", 100000, 500000);
-    add_item(0, room_id, "Phone", 200000, 600000);
-    add_item(0, room_id, "Tablet", 300000, 900000);
+    add_item(0, room_id, "Laptop", 100000, 500000, "");
+    add_item(0, room_id, "Phone", 200000, 600000, "");
+    add_item(0, room_id, "Tablet", 300000, 900000, "");
     int laptop = items[0].item_id;
     int phone = items[1].item_id;
     int tablet = items[2].item_id;
@@ -334,7 +334,7 @@ static void test_interactive_prompts(void) {
           "guest is not prompted for REMOVE_ITEM, BID or BUY_NOW");
     CHECK(strstr(output, "ERROR Not logged in") != NULL, "guest receives Not logged in");
 
-    start_auction(0, room_id, &tablet, 1);
+    start_auction(0, &tablet, 1);
 
     reset_output();
     run_command(1, "BID");
